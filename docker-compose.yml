@@ -1,0 +1,19 @@
+# Start with:  docker compose up --build        then open http://localhost:8000
+# Works without a .env file and without any keys (the app then uses the browser's speech instead of Whisper).
+services:
+  vaani:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      VAANI_STT_MODEL: ${VAANI_STT_MODEL:-whisper-1}
+      VAANI_TTS_MODEL: ${VAANI_TTS_MODEL:-tts-1}
+      VAANI_TTS_VOICE: ${VAANI_TTS_VOICE:-nova}
+      VAANI_ALLOW_RESET: ${VAANI_ALLOW_RESET:-0}
+      VAANI_DB: /data/vaani.db
+    volumes:
+      - vaani-data:/data
+    restart: unless-stopped
+volumes:
+  vaani-data:

@@ -116,7 +116,7 @@ dialog::backdrop{background:rgba(16,42,67,.55)}
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-let TOK="",U={name:"",lang:"en",speak:"mixed",rate:1},ENG={stt:false,tts:false,note:""},CUR="",ACCTS=[],ACTIVE=false,WAIT=+(store.get("vaani_wait")||2500),STOPREC=null,SRR=null,AUDIO=null,SILENT=0,VOICES=[],NOTED=false;
+let TOK="",U={name:"",lang:"en",speak:"mixed",rate:1},ENG={stt:false,tts:false,note:""},CUR="",ACCTS=[],ACTIVE=false,WAIT=+(store.get("vaani_wait")||2500),STOPREC=null,SRR=null,AUDIO=null,SILENT=0,VOICES=[],NOTED=false,LID=0,FINISH=null,UTTS=[];
 const P={ // spoken prompts: [English, Malayalam]. English is used until the user picks a reply language.
  welcome:["Namaskaram! Welcome to Vaani. I will help you with your banking activities using your voice. Let us set up your account.","നമസ്കാരം! വാണിയിലേക്ക് സ്വാഗതം. നിങ്ങളുടെ ശബ്ദം ഉപയോഗിച്ച് ബാങ്കിംഗ് കാര്യങ്ങളിൽ ഞാൻ സഹായിക്കാം. നമുക്ക് നിങ്ങളുടെ അക്കൗണ്ട് സജ്ജമാക്കാം."],
  mobile:["Please say or type your ten digit mobile number.","നിങ്ങളുടെ പത്തക്ക മൊബൈൽ നമ്പർ പറയുകയോ ടൈപ്പ് ചെയ്യുകയോ ചെയ്യൂ."],
@@ -145,10 +145,12 @@ function loadVoices(){if(window.speechSynthesis)VOICES=speechSynthesis.getVoices
 if(window.speechSynthesis){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
 const hasVoice=l=>VOICES.some(v=>v.lang.toLowerCase().replace("_","-").startsWith(l==="ml"?"ml":"en"));
 function stopAudio(){try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}if(AUDIO){AUDIO.pause();AUDIO=null}}
-function browserSpeak(text,lang,rate){return new Promise(r=>{if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return r();speechSynthesis.cancel();
- const u=new SpeechSynthesisUtterance(text);u.lang=lang==="ml"?"ml-IN":"en-IN";u.rate=rate;
- const v=VOICES.find(v=>v.lang.replace("_","-").toLowerCase()===u.lang.toLowerCase())||VOICES.find(v=>v.lang.toLowerCase().startsWith(lang));if(v)u.voice=v;
- u.onend=u.onerror=()=>r();speechSynthesis.speak(u)})}
+function browserSpeak(text,lang,rate){return new Promise(done=>{if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return done();speechSynthesis.cancel();
+ let over=false;const end=()=>{if(!over){over=true;clearTimeout(guard);done()}},guard=setTimeout(end,4000+String(text).length*120/(rate||1));   // never hang if the browser drops onend
+ const parts=(String(text).match(/[^.?!।]+[.?!।]*/g)||[]).map(s=>s.trim()).filter(Boolean);if(!parts.length)return end();   // one sentence at a time: Chrome can cut long speech off
+ const L=lang==="ml"?"ml-IN":"en-IN",v=VOICES.find(v=>v.lang.replace("_","-").toLowerCase()===L.toLowerCase())||VOICES.find(v=>v.lang.toLowerCase().startsWith(lang));
+ UTTS=parts.map(p=>{const u=new SpeechSynthesisUtterance(p);u.lang=L;u.rate=rate;if(v)u.voice=v;u.onerror=end;return u});   // kept in UTTS so Chrome does not lose onend
+ UTTS[UTTS.length-1].onend=end;UTTS.forEach(u=>speechSynthesis.speak(u))})}
 async function speak(text,lang,rate){lang=lang||U.lang;rate=rate||U.rate;stopAudio();mode("speak");
  const noLocal=lang==="ml"&&VOICES.length>0&&!hasVoice("ml");
  if(noLocal&&ENG.tts){try{const r=await fetch("/api/tts",{method:"POST",headers:{"Content-Type":"application/json","x-token":TOK},body:JSON.stringify({text,lang,rate})});
@@ -157,7 +159,7 @@ async function speak(text,lang,rate){lang=lang||U.lang;rate=rate||U.rate;stopAud
  await browserSpeak(text,lang,rate)}
 function banner(t){const b=$("#vnote");if(b){b.hidden=false;b.textContent=t}}
 function mode(m){const b=$("#talk");if(!b)return;b.className="mic "+(m==="idle"?"":m);const s={idle:"Tap and speak",listen:"Listening",think:"Thinking",speak:"Vaani is speaking"}[m];$("#tl").textContent=ACTIVE&&m==="idle"?"Tap to stop":s;
- const st=$("#state");if(st)st.textContent={idle:"",listen:"Listening. Speak now.",think:"Working on it.",speak:"Vaani is speaking."}[m]}
+ const st=$("#state");if(st)st.textContent={idle:"",listen:"Listening. Speak now, and tap the button when you finish.",think:"Working on it.",speak:"Vaani is speaking."}[m]}
 
 /* ---------- listening: Whisper through the server, or the browser's own recognition as a fallback ---------- */
 async function record(){let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}catch(e){ACTIVE=false;mode("idle");$("#heard")&&($("#heard").textContent="The microphone is blocked. Allow it in the browser, or use the buttons below.");return null}
@@ -176,11 +178,29 @@ async function listen(){if(!ACTIVE)return;mode("listen");const lang=U.speak==="m
    if(r.ok){const j=await r.json();return turn(j.text,1)}
    ENG.stt=false;setChip();banner("Whisper is not available right now, so I am using the browser's speech recognition.")}catch(e){ENG.stt=false;setChip()}}
  browserListen()}
-function browserListen(){if(!SR){$("#heard").textContent="This browser has no speech recognition. Use Chrome, or the buttons and typing box.";ACTIVE=false;mode("idle");return}
- const r=SRR=new SR();r.lang=window.RL||(U.speak==="en"?"en-IN":"ml-IN");r.interimResults=true;r.maxAlternatives=1;let got=false;
- r.onresult=e=>{const a=e.results[e.results.length-1];$("#heard").textContent="You said: "+a[0].transcript;if(a.isFinal){got=true;turn(a[0].transcript,a[0].confidence||.9)}};
- r.onerror=e=>{if(["no-speech","audio-capture"].includes(e.error)){got=true;turn("",0)}else{ACTIVE=false;mode("idle");$("#heard").textContent="Microphone problem: "+e.error}};
- r.onend=()=>{if(!got&&ACTIVE){got=true;turn("",0)}};try{r.start()}catch(e){}}
+/* Browser recognition keeps listening through short pauses (older users speak slowly) and sends once the person has
+   been quiet for the chosen wait, or taps the big button. Words appear on screen while they are heard. */
+async function browserListen(){if(!SR){$("#heard").textContent="This browser has no speech recognition. Use Chrome, or the buttons and typing box.";ACTIVE=false;mode("idle");return}
+ const id=++LID;for(let i=0;i<40&&window.speechSynthesis&&speechSynthesis.speaking;i++)await new Promise(r=>setTimeout(r,250));   // never listen while Vaani still talks
+ await new Promise(r=>setTimeout(r,300));if(id!==LID||!ACTIVE)return;
+ const r=SRR=new SR(),h=$("#heard");let fin=[],conf=[],interim="",timer=null,cap=null,sent=false;
+ r.lang=window.RL||(U.speak==="en"?"en-IN":"ml-IN");r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
+ const text=()=>(fin.join(" ")+" "+interim).replace(/\s+/g," ").trim();
+ const end=()=>{try{r.stop()}catch(e){send()}};   // stop() makes the browser hand over its last words, then onend sends
+ const send=()=>{if(sent)return;sent=true;clearTimeout(timer);clearTimeout(cap);if(FINISH===finish)FINISH=null;if(SRR===r)SRR=null;if(id!==LID||!ACTIVE)return;
+  const s=text(),c=conf.length?conf.reduce((a,b)=>a+b)/conf.length:.8;turn(s,s?c:0)};
+ const finish=()=>{if(!text())return false;end();return true};FINISH=finish;
+ r.onresult=e=>{fin=[];conf=[];interim="";
+  for(const x of e.results){const s=x[0].transcript.trim();if(!s)continue;if(!x.isFinal){interim+=" "+s;continue}
+   const last=fin[fin.length-1]||"";
+   if(last&&s.toLowerCase().startsWith(last.toLowerCase())){fin[fin.length-1]=s;conf[conf.length-1]=x[0].confidence||.9}   // some phones repeat the growing sentence
+   else{fin.push(s);conf.push(x[0].confidence||.9)}}
+  if(h)h.textContent="Hearing: "+text();clearTimeout(timer);timer=setTimeout(end,WAIT)};
+ r.onerror=e=>{if(["not-allowed","service-not-allowed","audio-capture"].includes(e.error)){sent=true;ACTIVE=false;mode("idle");if(h)h.textContent="Microphone problem: "+e.error}};
+ r.onend=send;   // after the pause timer, a tap, or the browser's own no-speech timeout
+ cap=setTimeout(()=>{if(!text())end()},10000);   // nothing said for 10 seconds
+ try{r.start()}catch(e){send()}}
+function hush(){LID++;FINISH=null;try{SRR&&SRR.abort()}catch(e){}SRR=null}   // drop the current listening without sending it
 
 /* ---------- keypad ---------- */
 function keypad(title,note,ok,cancel){const d=$("#pad");let v="";$("#padt").textContent=title;$("#padn").textContent=note||"";
@@ -195,7 +215,7 @@ function shell(n,title,body,back){view(`<div class="top"><div class="brand"><div
  <div class="card"><p class="note" id="stepno">Step ${n} of ${STEPS}</p><div class="steps" aria-hidden="true"><i style="width:${n/STEPS*100}%"></i></div><h2>${title}</h2>${body}
  <button class="btn alt full" id="again">🔊 Hear this again</button>${back?'<button class="btn alt full" id="back">Back</button>':""}</div>`)}
 function welcome(){view(`<div class="top"><div class="brand"><div class="logo" aria-hidden="true">V</div><h1>Vaani</h1></div><span class="pill">Test money only</span></div>
- <div class="card hero"><h2>Speak to bank. Safely.</h2><p>A voice-first banking assistant for blind and low-vision people. It understands Malayalam, English and Manglish, and answers in the language you choose.</p>
+ <div class="card hero"><h2>Speak to bank. Safely.</h2><p>Send money and check your balance just by speaking. Made for elderly, rural and low-vision people. It understands Malayalam, English and Manglish, and answers in the language you choose.</p>
  <p class="note">Everything here is a simulation: no real bank, no real SMS, no real money.</p><button class="btn full" id="begin">Begin</button></div>`);
  $("#begin").onclick=async()=>{$("#begin").disabled=true;await boot();await speak(tx("welcome"),"en");mobile()}}
 async function boot(){try{ENG=await (await fetch("/api/engines")).json()}catch(e){}}
@@ -272,7 +292,7 @@ async function home(start){view(`<div class="top"><div class="brand"><div class=
  <nav class="bar" aria-label="Quick actions"><div><button data-act="bal"><b aria-hidden="true">₹</b>Balance</button><button data-act="tx"><b aria-hidden="true">☰</b>Recent</button><button data-act="send"><b aria-hidden="true">➤</b>Send money</button><button data-act="help"><b aria-hidden="true">✚</b>Help</button></div></nav>`);
  setChip();EX.forEach(e=>{const b=document.createElement("button");b.className="btn alt small";b.textContent=e;b.onclick=()=>turn(e,1);$("#chips").append(b)});
  const nz=document.createElement("button");nz.className="btn alt small";nz.textContent="Simulate noise";nz.onclick=()=>turn("mmm krrr",.3);$("#chips").append(nz);
- $("#talk").onclick=()=>{if(ACTIVE){stopAll();return}ACTIVE=true;SILENT=0;mode("idle");api("/api/turn",{start:true}).then(handle)};
+ $("#talk").onclick=()=>{if(FINISH&&FINISH())return;if(ACTIVE){stopAll();return}ACTIVE=true;SILENT=0;mode("idle");api("/api/turn",{start:true}).then(handle)};
  const ask={bal:"What is my balance?",tx:"Last transactions",help:"I need help"};
  $("#hbal").onclick=()=>turn(ask.bal,1);$("#htx").onclick=()=>turn(ask.tx,1);
  $$(".bar [data-act]").forEach(b=>b.onclick=()=>{const a=b.dataset.act;if(a==="send"){$("details").open=true;$("#q").focus();$("#q").scrollIntoView({block:"center"});speak("Say who you want to pay, or search below.")}else turn(ask[a],1)});
@@ -292,7 +312,7 @@ async function find(){const q=$("#q").value.trim();if(!q)return;const r=await ap
  speak(r.count?`${r.count} contacts found.`:"That contact is not available in the demo directory.")}
 function choices(r){const y=$("#yn");if(!y)return;y.innerHTML="";y.hidden=true;let opts=[];
  if(r.state==="VERIFY"||r.state==="HELP_CONFIRM")opts=[["Yes","yes"],["No","no"]];else if(r.state==="PICK")opts=[["1","one"],["2","two"],["3","three"]];
- opts.forEach(([t,v])=>{const b=document.createElement("button");b.className="btn"+(t==="No"?" alt":"");b.textContent=t;b.onclick=()=>{stopAudio();turn(v,1)};y.append(b)});y.hidden=!opts.length}
+ opts.forEach(([t,v])=>{const b=document.createElement("button");b.className="btn"+(t==="No"?" alt":"");b.textContent=t;b.onclick=()=>{stopAudio();hush();turn(v,1)};y.append(b)});y.hidden=!opts.length}
 async function handle(r){if(!$("#say"))return;$("#say").textContent=r.say;$("#say").lang=U.lang==="ml"?"ml":"en";if(r.balance!=null)$("#bal").textContent=rupee(r.balance);
  choices(r);refresh();
  if(r.needs_pin&&r.pending){const p=r.pending;await speak(r.say);keypad(`PIN to pay ${rupee(p.amount)} to ${p.to}`,"Type your PIN. Never say it aloud.",pin=>confirmPay(p.id,pin),()=>cancelPay(p.id));return}
@@ -303,7 +323,7 @@ async function turn(text,conf){const h=$("#heard");if(h)h.textContent=text?"You 
 async function confirmPay(id,pin){try{handle(await api("/api/pay/confirm",{pending_id:id,pin}))}
  catch(e){if(e.status){speak(e.message);return}$("#say").textContent=tx("net");await speak(tx("net"));try{const s=await api("/api/pay/status?pending_id="+id);$("#say").textContent=s.say;speak(s.say);refresh()}catch(_){speak("Still no connection. Please wait before trying again.")}}}
 async function cancelPay(id){handle(await api("/api/pay/cancel",{pending_id:id}))}
-function stopAll(){ACTIVE=false;stopAudio();try{STOPREC&&STOPREC()}catch(e){}try{SRR&&SRR.abort()}catch(e){}mode("idle")}
+function stopAll(){ACTIVE=false;LID++;FINISH=null;stopAudio();try{STOPREC&&STOPREC()}catch(e){}try{SRR&&SRR.abort()}catch(e){}mode("idle")}
 
 /* ---------- settings ---------- */
 function openSettings(){const d=$("#set");stopAll();const set=(n,v)=>{const e=$(`[name=${n}][value="${v}"]`);e&&(e.checked=true)};

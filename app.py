@@ -11,9 +11,12 @@ from pathlib import Path
 from typing import Optional
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-DB = os.environ.get("VAANI_DB", "vaani.db")
+BASE = Path(__file__).parent
+# Vercel only allows writing to /tmp (and each Vercel instance has its own copy, so demo data can reset there).
+DB = os.environ.get("VAANI_DB") or ("/tmp/vaani.db" if os.environ.get("VERCEL") else "vaani.db")
 OTP = "1234"                                   # fixed TEST code, not real SMS
 PER_TXN, PER_DAY, EXPIRY, MAX_TRIES, LOCK_SECS = 5000, 10000, 300, 3, 300
 app = FastAPI(title="Vaani (test money only)")
@@ -616,5 +619,6 @@ async def tts(b: Say, x_token: str = Header(None)):
 def reset():
     if os.environ.get("VAANI_ALLOW_RESET") != "1": raise HTTPException(403, "Reset is turned off. Set VAANI_ALLOW_RESET=1 to allow it.")
     init(reset=True); TOK.clear(); S.clear(); return {"ok": True}
+app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")   # also makes hosts like Vercel bundle the folder
 @app.get("/")
-def index(): return FileResponse(Path(__file__).parent / "static" / "index.html")
+def index(): return FileResponse(BASE / "static" / "index.html")

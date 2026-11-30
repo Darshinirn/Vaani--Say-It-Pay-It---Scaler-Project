@@ -166,7 +166,7 @@ def test_language_name_alone_does_not_change_reply_language():
     assert "ശരി, ഇനി മലയാളത്തിൽ" in say(h2, "change language to Malayalam")["say"] and me(h2)["lang"] == "ml"   # confirmed in the new language
 def test_settings_change_language_speed_and_speaking():
     h = login(); r = c.post("/api/profile/settings", json={"lang": "ml", "speak": "ml", "rate": 3.0}, headers=h).json()
-    assert r == {"lang": "ml", "speak": "ml", "rate": 1.6}                                       # speed is kept in a safe range
+    assert {k: r[k] for k in ("lang", "speak", "rate")} == {"lang": "ml", "speak": "ml", "rate": 1.6}   # speed is kept in a safe range
     assert c.post("/api/profile/settings", json={"lang": "fr"}, headers=h).status_code == 400
 def test_speech_endpoints_say_key_not_set_without_a_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False); h = login()
@@ -208,3 +208,58 @@ def test_tts_returns_audio_with_clamped_speed(monkeypatch):
 def test_malayalam_speech_from_whisper_drives_a_payment():
     h = login(); r = say(h, "പ്രിയ 500 രൂപ അയക്കണം"); assert r["state"] in ("PICK", "NARROW", "VERIFY"), r["say"]
     say(h, "cancel"); r = say(h, "അശോക് കുമാർ 250 രൂപ അയക്കണം"); assert r["state"] in ("NARROW", "PICK", "VERIFY"), r["say"]
+
+# ---------- hosts like Vercel: the next request may land on a fresh server copy with an empty database and memory ----------
+def new_server(): vaani.init(reset=True); vaani.S.clear()
+def test_login_and_payment_survive_switching_server_copies():
+    r = c.post("/api/auth/verify", json={"mobile": "9000000001", "otp": "1234"}).json(); h = {"x-token": r["token"]}
+    reg = c.post("/api/profile/register", json={"name": "Lakshmi Nair", "lang": "en", "primary_account": r["accounts"][0]["id"], "pin": "2468"}, headers=h).json()
+    new_server(); h["x-carry"] = reg["carry"]
+    r = say(h, "Send 412 rupees to Ashok Kumar"); assert "Do you want to send" in r["say"], r["say"]; h["x-carry"] = r["carry"]
+    new_server(); r = say(h, "yes"); assert r["needs_pin"], r["say"]; pend = r["pending"]["id"]; h["x-carry"] = r["carry"]
+    new_server(); r = pay(h, pend, "2468"); assert r["ok"] and "12,038" in r["say"], r["say"]; h["x-carry"] = r["carry"]
+    new_server(); assert me(h)["balance"] == 12038
+    assert "412 rupees to Ashok Kumar, successful" in say(h, "last transactions")["say"]
+def test_returning_user_logs_in_on_a_new_server_copy():
+    h = login(); carry = c.post("/api/turn", json={"start": True}, headers=h).json()["carry"]; new_server()
+    r = c.post("/api/auth/verify", json={"mobile": "9000000001", "otp": "1234"}, headers={"x-carry": carry}).json()
+    assert r["registered"] and r["name"] == "Lakshmi Nair"
+def test_wrong_pins_and_lock_carry_across_server_copies():
+    h = login(); say(h, "Send 412 rupees to Ashok Kumar"); pend = say(h, "yes")["pending"]["id"]
+    for _ in range(2): r = pay(h, pend, "1111"); assert "not correct" in r["say"]; h["x-carry"] = r["carry"]; new_server()
+    assert "locked" in pay(h, pend, "1111")["say"]
+def test_tampered_state_and_forged_tokens_are_refused():
+    h = login(); carry = c.post("/api/turn", json={"start": True}, headers=h).json()["carry"]; new_server(); data, sig = carry.rsplit(".", 1)
+    assert c.get("/api/me", headers={**h, "x-carry": data[:-4] + "AAAA." + sig}).status_code == 403
+    assert c.get("/api/me", headers={**h, "x-carry": carry}).status_code == 200
+    assert c.get("/api/me", headers={"x-token": "9000000001.1800000000.abc"}).status_code == 401
+def test_english_words_names_and_numbers_written_in_malayalam_script():
+    h = login(); r = say(h, "സെൻഡ് 412 റുപ്പീസ് ടു അശോക് കുമാർ"); assert "Ashok Kumar in Kochi" in r["say"], r["say"]
+    say(h, "cancel"); r = say(h, "അശോക് കുമാറിന് 200 രൂപ അയക്കണം"); assert "Ashok Kumar in Kochi" in r["say"], r["say"]
+    assert vaani.amount("നാനൂറ്റി പന്ത്രണ്ട് രൂപ") == 412 and vaani.amount("naanootti panthrandu") == 412 and vaani.amount("pathinanju") == 15
+def test_naming_someone_else_while_confirming_starts_again():
+    h = login(); assert "Ashok Kumar in Kochi" in say(h, "Send 412 rupees to Ashok Kumar")["say"]
+    r = say(h, "send 100 to Priya Nair"); assert r["state"] == "VERIFY" and "Priya Nair in Kochi" in r["say"] and not r["needs_pin"], r["say"]
+    r = say(h, "yes"); assert r["needs_pin"] and r["pending"]["to"] == "Priya Nair" and r["pending"]["amount"] == 100
+    h2 = login(mob="9000000002"); say(h2, "Send 412 rupees to Ashok Kumar")
+    r = say(h2, "send it to Ashok Kumar"); assert r["needs_pin"] and r["pending"]["to"] == "Ashok Kumar" and r["pending"]["amount"] == 412
+def test_sign_up_finishes_on_a_different_server_copy():
+    r = c.post("/api/auth/verify", json={"mobile": "9812345670", "otp": "1234"}).json(); h = {"x-token": r["token"]}; acct = r["accounts"][0]["id"]
+    new_server()                                        # the accounts made at log-in live on the old copy only
+    reg = c.post("/api/profile/register", json={"name": "New User", "lang": "en", "primary_account": acct, "pin": "1357"}, headers=h)
+    assert reg.status_code == 200, reg.text; h["x-carry"] = reg.json()["carry"]
+    new_server(); assert me(h)["accounts"][0]["id"] == acct
+def test_browser_copy_wins_over_a_server_copy_that_moved_on():
+    h = login(); say(h, "Send 412 rupees to Ashok Kumar"); r = say(h, "cancel"); h["x-carry"] = r["carry"]   # browser: idle
+    say({"x-token": h["x-token"]}, "Send 100 rupees to Ashok Kumar")    # this copy moves on without the browser seeing it
+    r = say(h, "What is my balance?"); assert "12,450" in r["say"] and r["state"] == "IDLE", r["say"]
+def test_same_state_sent_twice_keeps_the_ledger_intact():
+    h = login(); start_pay(h); r = say(h, "yes"); pend = r["pending"]["id"] if r.get("pending") else None
+    r = c.post("/api/turn", json={"text": "cancel"}, headers=h).json()
+    pend = start_pay(h); r = pay(h, pend, "2468"); h["x-carry"] = r["carry"]
+    for _ in range(3): me(h); c.get("/api/history", headers=h)       # the page sends these together after every reply
+    with vaani.closing(vaani.db()) as d:
+        assert d.execute("select count(*) from ledger_entries").fetchone()[0] == 2 and d.execute("select sum(delta) from ledger_entries").fetchone()[0] == 0
+    new_server(); me(h)                                                 # a fresh copy rebuilds the payment with both ledger entries
+    with vaani.closing(vaani.db()) as d:
+        assert d.execute("select count(*) from ledger_entries").fetchone()[0] == 2 and d.execute("select sum(delta) from ledger_entries").fetchone()[0] == 0

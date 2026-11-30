@@ -5,7 +5,7 @@ Understanding is rule-based in both cases (no LLM). Every financial change goes 
 prepare_transfer -> confirm_transfer (PIN, revalidation, atomic double-entry, idempotent).
 Tables mirror the planned Supabase schema; this prototype runs on SQLite.
 """
-import difflib, hashlib, hmac, os, random, re, secrets, sqlite3, time, uuid
+import asyncio, base64, difflib, hashlib, hmac, json, os, random, re, secrets, sqlite3, time, uuid, zlib
 from contextlib import closing
 from pathlib import Path
 from typing import Optional
@@ -43,7 +43,8 @@ create table if not exists transfers(id text primary key, pending_id text unique
 create table if not exists ledger_entries(id integer primary key autoincrement, transfer_id text references transfers(id), account_id text, delta integer);
 create table if not exists audit_logs(id integer primary key autoincrement, ts real, profile_id text, event text, detail text);
 create index if not exists ix_contact_name on contacts(name); create index if not exists ix_ledger on ledger_entries(transfer_id);
-create index if not exists ix_pending on pending_transfers(profile_id, status);"""
+create index if not exists ix_pending on pending_transfers(profile_id, status);
+create table if not exists user_state(mobile text primary key, pid text, ver integer);"""
 
 DEMO = {"9000000001": ("Lakshmi Nair", [("Savings", 12450), ("Salary", 30500), ("Pension", 8200)]),
         "9000000002": ("Joseph Mathew", [("Savings", 18000), ("Current", 42000), ("Joint", 6400)]),
@@ -90,7 +91,8 @@ def ensure_accounts(mobile):
         if c.execute("select 1 from accounts where owner_mobile=?", (mobile,)).fetchone(): return
         r = random.Random("vaani" + mobile); labels = r.sample(ACCT_LABELS, r.choice([2, 3]))
         try:
-            c.execute("begin")
+            c.execute("begin immediate")                       # take the write lock first: two requests at once cannot deadlock
+            if c.execute("select 1 from accounts where owner_mobile=?", (mobile,)).fetchone(): c.execute("rollback"); return
             for k, label in enumerate(labels):
                 while True:
                     no = f"5010{mobile[-4:]}{k}{r.randint(100000, 999999)}"
@@ -99,21 +101,147 @@ def ensure_accounts(mobile):
             c.execute("commit")
         except sqlite3.IntegrityError: c.execute("rollback")          # a parallel request created them first
 
-CONTACTS = []
+CONTACTS, CBY = [], {}                             # contacts, and the same by id
 def load_contacts():
-    CONTACTS.clear()
+    CONTACTS.clear(); CBY.clear()
     with closing(db()) as c:
         for r in c.execute("select * from contacts where active=1"):
-            d = dict(r); d["tok"] = re.findall(r"[a-z]+", d["name"].lower()); d["ctok"] = [d["city"].lower()]; CONTACTS.append(d)
+            d = dict(r); d["tok"] = re.findall(r"[a-z]+", d["name"].lower()); d["ctok"] = [d["city"].lower()]; CONTACTS.append(d); CBY[d["id"]] = d
 def init(reset=False):
-    if reset and os.path.exists(DB): os.remove(DB)
+    if reset:
+        for f in (DB, DB + "-wal", DB + "-shm"):
+            if os.path.exists(f): os.remove(f)
     with closing(db()) as c:
+        c.execute("pragma journal_mode=wal")                  # reads and writes from parallel requests do not block each other
         c.executescript(SCHEMA)
         if not c.execute("select 1 from accounts").fetchone():    # one transaction: ~2,000 rows in well under a second
             c.execute("begin"); seed(c); c.execute("commit")
     load_contacts()
 init()
-TOK, S = {}, {}                                    # login tokens, dialog sessions
+S = {}                                             # dialog sessions (also carried in each user's state, below)
+
+# ---------- logins and user state that any server copy can pick up ----------
+# Hosts like Vercel run several copies of this server, each with its own memory and its own /tmp database. So a login
+# is a signed token, and the browser carries a signed copy of the user's own state (profile, balances, recent payments,
+# where the conversation is) and sends it with each request; a copy that has not seen the latest state loads it first.
+# Set VAANI_SECRET to the same value on every copy. Docker runs one copy and works without it.
+SECRET = os.environ.get("VAANI_SECRET", "").strip().encode() or secrets.token_bytes(32)
+TOKEN_HOURS = 24
+def sign(data): return hmac.new(SECRET, data.encode(), hashlib.sha256).hexdigest()[:40]
+def make_token(mobile): body = f"{mobile}.{int(now())}"; return f"{body}.{sign(body)}"
+def token_mobile(tok):
+    parts = (tok or "").split(".")
+    if len(parts) != 3 or not parts[1].isdigit() or not hmac.compare_digest(parts[2], sign(f"{parts[0]}.{parts[1]}")): return None
+    return parts[0] if now() - int(parts[1]) < TOKEN_HOURS * 3600 else None
+
+P_COLS = ["id", "mobile", "name", "lang", "pin_salt", "pin_hash", "pin_fails", "locked_until", "primary_account", "emerg_name",
+          "emerg_mobile", "created", "speak", "rate"]
+PEND_COLS = ["id", "profile_id", "from_account", "contact_id", "to_account", "amount", "status", "idem_key", "expires_at", "created"]
+TR_COLS = ["id", "pending_id", "from_account", "to_account", "amount", "status", "created"]
+SESS_KEYS = ["state", "lang", "fails", "menu", "amt", "pend", "last"]
+def pin_mask(salt, data):   # the browser's copy holds the PIN hash masked with the server secret, so it cannot be guessed offline
+    key = hmac.new(SECRET, b"pin" + salt, hashlib.sha256).digest()
+    return bytes(a ^ b for a, b in zip(data, key))
+def ins(c, table, cols, row): c.execute(f"insert into {table}({','.join(cols)}) values({','.join('?' * len(cols))})", row)
+
+def snapshot(mobile):
+    """One user's state as plain data, with a fingerprint `h` of its content; None before sign-up."""
+    with closing(db()) as c:
+        p = c.execute("select * from profiles where mobile=?", (mobile,)).fetchone()
+        if not p: return None
+        pid = p["id"]; prof = [p[k] for k in P_COLS]
+        prof[4], prof[5] = p["pin_salt"].hex(), pin_mask(p["pin_salt"], p["pin_hash"]).hex()
+        acc = [[r["id"], r["balance"]] for r in c.execute("select id, balance from accounts where owner_mobile=? order by id", (mobile,))]
+        pend = [[r[k] for k in PEND_COLS] for r in c.execute("select * from pending_transfers where profile_id=? order by created desc limit 10", (pid,))]
+        ids = [r[0] for r in pend]
+        tr = [[r[k] for k in TR_COLS] for r in c.execute(f"select * from transfers where pending_id in ({','.join('?' * len(ids))}) order by created", ids)] if ids else []
+    s = S.get(pid)
+    sess = s and [s[k] for k in SESS_KEYS] + [s["contact"]["id"] if s["contact"] else None, [x["id"] for x in s["cands"]], [x["id"] for x in s["pool"]]]
+    body = {"m": mobile, "pid": pid, "p": prof, "a": acc, "pt": pend, "t": tr, "s": sess}
+    body["h"] = hashlib.sha256(json.dumps(body, separators=(",", ":"), sort_keys=True).encode()).hexdigest()[:20]
+    return body
+
+def retry_locked(fn, *a, tries=5):   # parallel requests can briefly find the database busy: wait a moment and try again
+    for i in range(tries):
+        try: return fn(*a)
+        except sqlite3.OperationalError:
+            if i == tries - 1: raise
+            time.sleep(0.1 * (i + 1))
+
+def export_state(mobile):
+    """Signed, compressed copy of one user's state for the browser to carry; None before sign-up (or if the database stays busy:
+    the browser then keeps the copy it has)."""
+    try: return retry_locked(_export_state, mobile)
+    except Exception: return None
+def _export_state(mobile):
+    body = snapshot(mobile)
+    if not body: return None
+    with closing(db()) as c:
+        row = c.execute("select ver from user_state where mobile=? and pid=?", (mobile, body["pid"])).fetchone()
+        body["ver"] = (row["ver"] if row else 0) + 1
+        c.execute("insert or replace into user_state values(?,?,?)", (mobile, body["pid"], body["ver"]))
+    data = base64.urlsafe_b64encode(zlib.compress(json.dumps(body, separators=(",", ":")).encode(), 9)).decode()
+    return f"{data}.{sign(data)}"
+
+def wipe_profile(c, pid):
+    for sql in ("delete from ledger_entries where transfer_id in (select t.id from transfers t join pending_transfers p on p.id=t.pending_id where p.profile_id=?)",
+                "delete from transfers where pending_id in (select id from pending_transfers where profile_id=?)",
+                "delete from pending_transfers where profile_id=?", "delete from beneficiaries where profile_id=?", "delete from profiles where id=?"):
+        c.execute(sql, (pid,))
+
+def import_state(token):
+    """Load the state a browser carries unless this server copy already holds the same content (compared by fingerprint).
+    The browser's copy is the truth; only actions (sign-up, settings, a turn, a payment step) hand it a new one, one at a time."""
+    try: retry_locked(_import_state, token)
+    except Exception: pass                          # the request then runs on what this copy has
+def _import_state(token):
+    try:
+        data, sig = token.rsplit(".", 1)
+        if not hmac.compare_digest(sig, sign(data)): return
+        st = json.loads(zlib.decompress(base64.urlsafe_b64decode(data.encode())))
+        mobile, pid, ver = st["m"], st["pid"], int(st["ver"])
+        if not re.fullmatch(r"\d{10}", mobile): return
+    except Exception: return
+    local = snapshot(mobile)
+    if local and local["pid"] == pid and local["h"] == st.get("h"):    # same content already here: only adopt the version number
+        with closing(db()) as c: c.execute("insert or replace into user_state values(?,?,?)", (mobile, pid, ver))
+        return
+    ensure_accounts(mobile)
+    c = db()
+    try:
+        c.execute("begin immediate")
+        old = c.execute("select id from profiles where mobile=?", (mobile,)).fetchone()
+        prof = list(st["p"]); salt = bytes.fromhex(prof[4]); prof[4], prof[5] = salt, pin_mask(salt, bytes.fromhex(prof[5]))
+        if old and old["id"] == pid:                # same sign-up: rewrite the carried payments, keep older history and its ledger
+            ids = [r[0] for r in st["pt"]]
+            if ids:
+                q = ",".join("?" * len(ids))
+                c.execute(f"delete from ledger_entries where transfer_id in (select id from transfers where pending_id in ({q}))", ids)
+                c.execute(f"delete from transfers where pending_id in ({q})", ids)
+                c.execute(f"delete from pending_transfers where id in ({q})", ids)
+            c.execute("update pending_transfers set status='cancelled' where profile_id=? and status='pending'", (pid,))   # never seen by the browser
+            c.execute(f"update profiles set {', '.join(k + '=?' for k in P_COLS[1:])} where id=?", prof[1:] + [pid])
+        else:                                       # nothing here yet, or another sign-up on this number: replace it
+            if old: wipe_profile(c, old["id"])
+            ins(c, "profiles", P_COLS, prof)
+        for aid, bal in st["a"]: c.execute("update accounts set balance=? where id=? and owner_mobile=?", (bal, aid, mobile))
+        for r in st["pt"]: ins(c, "pending_transfers", PEND_COLS, r)
+        for r in st["t"]:                           # each payment keeps its two ledger entries
+            ins(c, "transfers", TR_COLS, r)
+            c.execute("insert into ledger_entries(transfer_id,account_id,delta) values(?,?,?),(?,?,?)", (r[0], r[2], -r[4], r[0], r[3], r[4]))
+        c.execute("insert or replace into user_state values(?,?,?)", (mobile, pid, ver))
+        c.execute("commit")
+    except Exception as e:
+        try: c.execute("rollback")
+        except Exception: pass
+        if isinstance(e, sqlite3.OperationalError): raise   # busy: retry_locked tries again
+        return
+    finally: c.close()
+    s = st.get("s")
+    if not s: S.pop(pid, None); return
+    d = dict(zip(SESS_KEYS, s[:len(SESS_KEYS)]))
+    d.update(contact=CBY.get(s[7]), cands=[CBY[i] for i in s[8] if i in CBY], pool=[CBY[i] for i in s[9] if i in CBY])
+    S[pid] = d
 
 def audit(c, pid, ev, detail=""): c.execute("insert into audit_logs(ts,profile_id,event,detail) values(?,?,?,?)", (now(), pid, ev, detail))
 def hpin(pin, salt): return hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, 100_000)
@@ -166,16 +294,17 @@ def t(key, lang, **kw): return M[key][1 if lang == "ml" else 0].format(**kw)
 def toks(x): return re.findall(r"[\w\u0d00-\u0d7f]+", x.lower())
 def has(x, words): return any(w in x for w in words)
 def sends(x): return has(x, SEND) or re.search(r"\bpay\b", x) is not None    # "pay" as a word, not "payment"
-SCAM = ["kyc", "police", "arrest", "otp", "blocked", "പോലീസ്", "ഒടിപി", "അറസ്റ്റ്", "കെവൈസി"]
-CANCEL = ["cancel", "stop", "go back", "നിർത്ത", "റദ്ദ്", "റദ്ദാക്ക", "തിരികെ"]
+# Malayalam-script entries include English words as Chrome writes them when it listens in Malayalam ("സെൻഡ്" = send).
+SCAM = ["kyc", "police", "arrest", "otp", "blocked", "പോലീസ്", "ഒടിപി", "ഓടിപി", "അറസ്റ്റ്", "കെവൈസി", "ബ്ലോക്ക്"]
+CANCEL = ["cancel", "stop", "go back", "നിർത്ത", "റദ്ദ്", "റദ്ദാക്ക", "തിരികെ", "ക്യാൻസൽ", "കാൻസൽ", "സ്റ്റോപ്പ്"]
 REPEAT = ["repeat", "again", "onnoode", "വീണ്ടും", "ഒന്നുകൂടി"]
 BAL = ["balance", "paisa", "ബാലൻസ്", "ബാലന്‍സ്", "പൈസ"]
-HIST = ["transaction", "history", "statement", "ഇടപാട്", "ട്രാൻസാക്ഷൻ"]
+HIST = ["transaction", "history", "statement", "ഇടപാട്", "ട്രാൻസാക്ഷൻ", "ഹിസ്റ്ററി", "സ്റ്റേറ്റ്മെന്റ്"]
 STATUS = ["status", "സ്റ്റാറ്റസ്"]
-SEND = ["send", "transfer", "ayakk", "ayach", "kodukk", "അയക്ക", "അയയ്ക്ക", "ട്രാൻസ്ഫർ", "കൊടുക്ക"]
-EMERG = ["emergency", "അടിയന്തര"]                 # always the emergency flow
-HELP = ["help", "sahayam", "സഹായം"]               # emergency only when no payment is asked for ("help me send money")
-FIND = ["find", "search", "contact", "കണ്ടുപിടി", "കോൺടാക്റ്റ്"]
+SEND = ["send", "transfer", "ayakk", "ayach", "kodukk", "അയക്ക", "അയയ്ക്ക", "ട്രാൻസ്ഫർ", "കൊടുക്ക", "സെൻഡ്", "സെന്റ്"]
+EMERG = ["emergency", "അടിയന്തര", "എമർജൻസി"]       # always the emergency flow
+HELP = ["help", "sahayam", "സഹായം", "ഹെൽപ്പ്"]     # emergency only when no payment is asked for ("help me send money")
+FIND = ["find", "search", "contact", "കണ്ടുപിടി", "കോൺടാക്റ്റ്", "ഫൈൻഡ്", "സെർച്ച്"]
 LANGW = ["language", "bhasha", "ഭാഷ"]
 # Includes how speech recognition often writes a short "yes" ("s", "yash"), and English said while it listens in Malayalam ("യെസ്").
 YES = {"yes", "yeah", "yea", "ya", "yah", "yep", "yup", "s", "yas", "yash", "ok", "okay", "k", "correct", "right", "sure", "proceed",
@@ -190,12 +319,16 @@ ML_NUM = {"ഒന്ന": 1, "രണ്ട": 2, "മൂന്ന": 3, "നാല
           "പത്ത": 10, "ഇരുപത": 20, "മുപ്പത": 30, "നാല്പത": 40, "നാൽപത": 40, "അമ്പത": 50, "അൻപത": 50, "അറുപത": 60, "എഴുപത": 70, "എൺപത": 80,
           "തൊണ്ണൂറ": 90, "നൂറ": 100, "ഇരുന്നൂറ": 200, "മുന്നൂറ": 300, "നാനൂറ": 400, "അഞ്ഞൂറ": 500, "അറുന്നൂറ": 600, "എഴുന്നൂറ": 700,
           "എണ്ണൂറ": 800, "തൊള്ളായിര": 900, "ആയിര": 1000, "രണ്ടായിര": 2000, "മൂവായിര": 3000, "നാലായിര": 4000, "അയ്യായിര": 5000,
-          "ആറായിര": 6000, "ഏഴായിര": 7000, "എണ്ണായിര": 8000, "ഒമ്പതിനായിര": 9000, "പതിനായിര": 10000}
+          "ആറായിര": 6000, "ഏഴായിര": 7000, "എണ്ണായിര": 8000, "ഒമ്പതിനായിര": 9000, "പതിനായിര": 10000,
+          "പതിനൊന്ന": 11, "പന്ത്രണ്ട": 12, "പതിമൂന്ന": 13, "പതിനാല": 14, "പതിനഞ്ച": 15, "പതിനാറ": 16, "പതിനേഴ": 17,
+          "പതിനെട്ട": 18, "പത്തൊമ്പത": 19, "പത്തൊൻപത": 19}
 ML_END = {"", "്", "ു", "ം", "ി", "്റി", "്റ്", "്റു", "്തി", "്ത്", "്തു", "ത്തി", "ത്ത്", "ത്തു"}
 CHILLU = {"ണ്‍": "ൺ", "ന്‍": "ൻ", "ര്‍": "ർ", "ല്‍": "ൽ", "ള്‍": "ൾ"}   # old-style chillu letters
 MN = {"onnu": 1, "randu": 2, "rendu": 2, "moonnu": 3, "munnu": 3, "naalu": 4, "nalu": 4, "anju": 5, "aaru": 6, "ezhu": 7, "ettu": 8,
       "ombathu": 9, "onpathu": 9, "pathu": 10, "patthu": 10, "thonnooru": 90, "thonnootti": 90, "thonnuru": 90,
-      "anjooru": 500, "anjuuru": 500, "anjootti": 500}                   # Manglish, exact words
+      "anjooru": 500, "anjuuru": 500, "anjootti": 500, "pathinonnu": 11, "panthrandu": 12, "pandrandu": 12, "pathimoonnu": 13,
+      "pathinaalu": 14, "pathinalu": 14, "pathinanju": 15, "pathinaaru": 16, "pathinezhu": 17, "pathinettu": 18,
+      "patthonpathu": 19, "pathonpathu": 19}                              # Manglish, exact words
 for _v, _s in {20: "irupath", 30: "muppath", 40: "naalpath nalpath", 50: "ambath anpath", 60: "arupath", 70: "ezhupath", 80: "enpath embath"}.items():
     for _x in _s.split(): MN.update({_x + "u": _v, _x + "i": _v})
 for _v, _s in {100: "", 200: "iru irun", 300: "mun munn", 400: "naa na", 500: "anj anjn", 600: "aru arun", 700: "ezhu ezhun", 800: "en enn"}.items():
@@ -209,12 +342,30 @@ EN = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7
       "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
       "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 MULT = {"hundred": 100, "thousand": 1000, "k": 1000, "lakh": 100000, "lakhs": 100000}
-ALIAS = {"പ്രിയ": "priya", "അശോക്": "ashok", "അനിത": "anitha", "രവി": "ravi", "രവീന്ദ്രൻ": "ravindran", "ഫാത്തിമ": "fathima",
-         "ശ്രീജിത്ത്": "sreejith", "മീര": "meera", "ജോസഫ്": "joseph", "സുരേഷ്": "suresh", "ദിവ്യ": "divya", "അരുൺ": "arun"}
+# Names and cities in Malayalam script, mapped to the directory's spelling. Stems without the final letter catch the
+# forms used when paying someone ("കുമാറിന്" = to Kumar, "അനിലിന്" = to Anil).
+ALIAS = {"പ്രിയ": "priya", "അശോക്": "ashok", "അശോക": "ashok ", "അനിത": "anitha", "രവി": "ravi", "രവീന്ദ്രൻ": "ravindran",
+         "രവീന്ദ്രന": "ravindran ", "ഫാത്തിമ": "fathima", "ശ്രീജിത്ത്": "sreejith", "ശ്രീജിത്ത": "sreejith ", "മീര": "meera",
+         "ജോസഫ്": "joseph", "ജോസഫ": "joseph ", "സുരേഷ്": "suresh", "സുരേഷ": "suresh ", "ദിവ്യ": "divya", "അരുൺ": "arun",
+         "അരുണ": "arun ", "ലേഖ": "lekha", "നിഖിൽ": "nikhil", "നിഖില": "nikhil ", "സ്നേഹ": "sneha", "മുഹമ്മദ്": "mohammed",
+         "മുഹമ്മദ": "mohammed ", "അബ്ദുൽ": "abdul", "അബ്ദുല": "abdul ", "രമ്യ": "remya", "വിഷ്ണു": "vishnu", "ഗോപിക": "gopika",
+         "തോമസ്": "thomas", "തോമസ": "thomas ", "മേരി": "mary", "ബിജു": "biju", "സൗമ്യ": "soumya", "ഹരി": "hari", "ദീപ": "deepa",
+         "അനിൽ": "anil", "അനില": "anil ", "കാവ്യ": "kavya", "രാഹുൽ": "rahul", "രാഹുല": "rahul ", "ഷൈനി": "shiny",
+         "നായർ": "nair", "നായറ": "nair ", "മേനോൻ": "menon", "മേനോന": "menon ", "കുമാർ": "kumar", "കുമാറ": "kumar ",
+         "പിള്ള": "pillai", "മാത്യു": "mathew", "കുര്യൻ": "kurian", "കുര്യന": "kurian ", "ദാസ്": "das", "ദാസ": "das ",
+         "വർമ്മ": "varma", "അയ്യർ": "iyer", "അയ്യറ": "iyer ", "റഹ്മാൻ": "rahman", "റഹ്മാന": "rahman ", "ജോർജ്": "george",
+         "ജോർജ": "george ", "കൃഷ്ണൻ": "krishnan", "കൃഷ്ണന": "krishnan ", "വാര്യർ": "warrier", "വാര്യറ": "warrier ",
+         "പണിക്കർ": "panicker", "പണിക്കറ": "panicker ", "ശർമ്മ": "sharma", "ചാക്കോ": "chacko",
+         "കൊച്ചി": "kochi", "തൃശ്ശൂർ": "thrissur", "തൃശൂർ": "thrissur", "കോഴിക്കോട്": "kozhikode", "തിരുവനന്തപുരം": "thiruvananthapuram",
+         "കണ്ണൂർ": "kannur", "കൊല്ലം": "kollam", "പാലക്കാട്": "palakkad", "ആലപ്പുഴ": "alappuzha", "കോട്ടയം": "kottayam", "മലപ്പുറം": "malappuram"}
+ALIAS_ORDER = sorted(ALIAS, key=len, reverse=True)   # longest first, so a full name wins over its stem
 STOP = {"send", "transfer", "pay", "rupees", "rupee", "roopa", "rupa", "please", "the", "for", "kku", "inu", "and", "find", "search", "contact", "with", "from", "money", "mobile", "number"}
+def mlfix(x):   # one spelling for Malayalam letters that can be typed two ways, and no invisible joiners
+    for k, v in CHILLU.items(): x = x.replace(k, v)
+    return x.replace("‍", "").replace("‌", "")
 def norm(x):
-    x = x.lower()
-    for k, v in ALIAS.items(): x = x.replace(k, v)
+    x = mlfix(x.lower())
+    for k in ALIAS_ORDER: x = x.replace(k, " " + ALIAS[k] + " ")
     return x
 def qtok(x): return [w for w in re.findall(r"[a-z]+", norm(x)) if len(w) > 2 and w not in STOP and not w.startswith(("ayakk", "ayach", "cheyy", "rupe", "transf", "kodukk"))]
 
@@ -389,7 +540,7 @@ def make_pending(s, P, c, amt):
     return t("confirm_pay", s["lang"], a=f"{amt:,}", acct=pend["acct"], n=c["name"])
 
 def step(s, P, text, conf):
-    l = s["lang"] = P["lang"]; text = (text or "").strip()
+    l = s["lang"] = P["lang"]; text = mlfix((text or "").strip())
     yesno_word = s["state"] in ("VERIFY", "HELP_CONFIRM") and set(toks(text.lower())) & (YES | NO)
     if not text or (conf < 0.6 and not (yesno_word and conf >= 0.3)):   # noise or silence; a short "yes" often scores low
         s["fails"] += 1
@@ -413,6 +564,9 @@ def step(s, P, text, conf):
             cancel_pending(s["pend"]); return make_pending(s, P, s["contact"], a)
         return t("pinvoice", l)                                   # PIN is never taken by voice
     if st == "VERIFY":
+        if sends(low):                                            # "send 100 to Priya" while confirming Ashok: start again
+            found = match(text)
+            if found and s["contact"]["id"] not in {c["id"] for c in found}: reset_flow(s); return resolve(s, found, amount(low))
         yes, no = bool(w & YES) or sends(low), bool(w & NO)
         if yes and no: return t("yesno", l)                       # "it's not him", or Vaani's own voice picked up: ask again
         if yes:
@@ -476,8 +630,9 @@ class Conf(BaseModel): pending_id: str; pin: str
 class Canc(BaseModel): pending_id: str
 
 def who(tok, need_profile=True):
-    u = TOK.get(tok or "")
+    u = token_mobile(tok)
     if not u: raise HTTPException(401, "Please log in again.")
+    ensure_accounts(u)                                     # this server copy may not have made this number's demo accounts yet
     with closing(db()) as c: p = c.execute("select * from profiles where mobile=?", (u,)).fetchone()
     if need_profile and not p: raise HTTPException(403, "Please finish registration first.")
     return u, (dict(p) if p else None)
@@ -491,9 +646,20 @@ def out(s, P, msg, **extra):
     s["last"] = msg; b = my_balance(P)
     pend = None
     if s["pend"]: pend = {"id": s["pend"], "amount": s["amt"], "to": s["contact"]["name"]}
-    return {"say": msg, "lang": s["lang"], "state": s["state"], "balance": b["balance"], "account": b["label"], "pending": pend, "needs_pin": s["state"] == "PIN", **extra}
+    return {"say": msg, "lang": s["lang"], "state": s["state"], "balance": b["balance"], "account": b["label"], "pending": pend, "needs_pin": s["state"] == "PIN",
+            "carry": export_state(P["mobile"]), **extra}
 
 def valid_mobile(m): return bool(re.fullmatch(r"\d{10}", m or ""))
+API_LOCK = asyncio.Lock()      # one API request at a time per server copy, so SQLite never sees two writers at once
+SLOW_OR_STATELESS = {"/api/stt", "/api/tts", "/api/health", "/api/engines"}   # speech calls can take seconds: not queued
+@app.middleware("http")
+async def carry_state(request: Request, call_next):   # load the state the browser carries before answering (see export_state)
+    path = request.url.path
+    if not path.startswith("/api/") or path in SLOW_OR_STATELESS: return await call_next(request)
+    async with API_LOCK:
+        st = request.headers.get("x-carry")
+        if st and path != "/api/reset": import_state(st)
+        return await call_next(request)
 @app.post("/api/auth/otp")
 def otp(b: Mob):
     if not valid_mobile(b.mobile): raise HTTPException(400, "Please enter a 10-digit mobile number.")
@@ -505,10 +671,11 @@ def verify(b: Verify):
         with closing(db()) as c: audit(c, None, "otp_fail", b.mobile)
         raise HTTPException(400, "That code is not correct. The demo code is 1234.")
     ensure_accounts(b.mobile)
-    tok = secrets.token_hex(16); TOK[tok] = b.mobile
+    tok = make_token(b.mobile)
     with closing(db()) as c: p = c.execute("select name,lang,speak,rate from profiles where mobile=?", (b.mobile,)).fetchone()
     return {"token": tok, "registered": bool(p), "name": p["name"] if p else (DEMO[b.mobile][0] if b.mobile in DEMO else ""),
-            "lang": p["lang"] if p else None, "speak": p["speak"] if p else None, "rate": p["rate"] if p else None, "accounts": accts(b.mobile)}
+            "lang": p["lang"] if p else None, "speak": p["speak"] if p else None, "rate": p["rate"] if p else None, "accounts": accts(b.mobile),
+            "carry": export_state(b.mobile)}
 @app.post("/api/profile/register")
 def register(b: Reg, x_token: str = Header(None)):
     mob, p = who(x_token, need_profile=False)
@@ -521,14 +688,14 @@ def register(b: Reg, x_token: str = Header(None)):
         c.execute("insert into profiles(id,mobile,name,lang,pin_salt,pin_hash,primary_account,emerg_name,emerg_mobile,created,speak,rate) values(?,?,?,?,?,?,?,?,?,?,?,?)",
                   (pid, mob, b.name.strip(), b.lang, salt, hpin(b.pin, salt), b.primary_account, (b.emerg_name or "").strip() or None, (b.emerg_mobile or "").strip() or None, now(), b.speak, rate))
         audit(c, pid, "register", mob)
-    return {"ok": True, "name": b.name.strip(), "lang": b.lang, "speak": b.speak, "rate": rate}
+    return {"ok": True, "name": b.name.strip(), "lang": b.lang, "speak": b.speak, "rate": rate, "carry": export_state(mob)}
 @app.post("/api/profile/settings")
 def settings(b: Settings, x_token: str = Header(None)):
     _, P = who(x_token)
     lang, speak, rate = b.lang or P["lang"], b.speak or P["speak"], P["rate"] if b.rate is None else min(1.6, max(0.6, b.rate))
     if lang not in ("en", "ml") or speak not in ("en", "ml", "mixed"): raise HTTPException(400, "Unknown language choice.")
     with closing(db()) as c: c.execute("update profiles set lang=?, speak=?, rate=? where id=?", (lang, speak, rate, P["id"])); audit(c, P["id"], "settings", f"{lang} {speak} {rate}")
-    return {"lang": lang, "speak": speak, "rate": rate}
+    return {"lang": lang, "speak": speak, "rate": rate, "carry": export_state(P["mobile"])}
 @app.get("/api/me")
 def me(x_token: str = Header(None)):
     mob, P = who(x_token); b = my_balance(P)
@@ -618,7 +785,7 @@ async def tts(b: Say, x_token: str = Header(None)):
 @app.post("/api/reset")                               # wipes all demo data: off unless VAANI_ALLOW_RESET=1 (the tests set it)
 def reset():
     if os.environ.get("VAANI_ALLOW_RESET") != "1": raise HTTPException(403, "Reset is turned off. Set VAANI_ALLOW_RESET=1 to allow it.")
-    init(reset=True); TOK.clear(); S.clear(); return {"ok": True}
+    init(reset=True); S.clear(); return {"ok": True}
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")   # also makes hosts like Vercel bundle the folder
 @app.get("/")
 def index(): return FileResponse(BASE / "static" / "index.html")

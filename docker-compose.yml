@@ -11,6 +11,7 @@ services:
       VAANI_TTS_MODEL: ${VAANI_TTS_MODEL:-tts-1}
       VAANI_TTS_VOICE: ${VAANI_TTS_VOICE:-nova}
       VAANI_ALLOW_RESET: ${VAANI_ALLOW_RESET:-0}
+      VAANI_SECRET: ${VAANI_SECRET:-}
       VAANI_DB: /data/vaani.db
     volumes:
       - vaani-data:/data

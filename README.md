@@ -96,13 +96,16 @@ Voice recordings are sent to OpenAI only when a key is set, and Vaani does not s
 | `VAANI_TTS_MODEL` / `VAANI_TTS_VOICE` | Server voice model and voice | `tts-1` / `nova` |
 | `VAANI_ALLOW_RESET` | `1` allows `POST /api/reset`, which wipes all data (tests use it) | `0` |
 | `VAANI_DB` | Database file | `/data/vaani.db` in Docker, `/tmp/vaani.db` on Vercel, `vaani.db` otherwise |
+| `VAANI_SECRET` | Signs logins and the state each browser carries. Set the same long random value on every server copy (Vercel) | a new random value at each start (fine for Docker) |
 Model names can change over time: change the variables, not the code.
 
 ## Deploy your own copy
-- **Vercel:** `npx vercel deploy --prod` in this folder (FastAPI is detected from `app.py`; no `vercel.json` needed).
-  Vercel keeps data in `/tmp` per instance, so demo accounts and logins can reset when Vercel starts a fresh instance.
-- **Any Docker host** (Render, Railway, a VM): build the `Dockerfile` and expose port 8000. Run **one** container:
-  logins and conversations are kept in memory.
+- **Vercel:** add a `VAANI_SECRET` environment variable (any long random string), then run `npx vercel deploy --prod` in
+  this folder (FastAPI is detected from `app.py`; no `vercel.json` needed). Vercel runs several server copies, each with its
+  own memory and `/tmp` database, so a login is a signed token and each browser carries a signed copy of its own state
+  (profile, balances, recent payments, where the conversation is). Any copy can continue the session. The PIN hash inside that
+  copy is masked with the secret, so it cannot be guessed offline.
+- **Any Docker host** (Render, Railway, a VM): build the `Dockerfile` and expose port 8000.
 
 ## Troubleshooting
 | Problem | Fix |
@@ -113,23 +116,27 @@ Model names can change over time: change the variables, not the code.
 | Vaani is silent in Malayalam | The device has no Malayalam voice. Use Android Chrome, install the Google Malayalam voice, or set `OPENAI_API_KEY` for the server voice. |
 | It hears me wrong | Check the "You said" line. In Settings, set "I will speak in" to the language you actually speak. Use the Yes / No buttons if needed. |
 | It stops listening too early or waits too long | Settings → "Wait after I stop talking": Short / Normal / Long. You can also tap the big button when you finish. |
-| "Please log in again" | Logins are kept in memory and reset when the server restarts. Log in again with code `1234`. |
+| "Please log in again" | The login expired (after 24 hours) or the server's `VAANI_SECRET` changed. Log in again with code `1234`; your account comes back. |
+| It says yes to the wrong person | It cannot: naming someone else while Vaani asks "Do you want to send money to this person?" starts a new recipient check. |
 
 ## Tests
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q      # 65 tests
+pip install -r requirements-dev.txt && python -m pytest -q      # 74 tests
 ```
 They cover the 14 acceptance scenarios (sign-up, login, balance from the database, contact search, the Rs 412 transfer, both balances,
 history, insufficient balance, wrong PIN and lockout, ambiguous recipient, cancellation, no double debit, manual fallback),
 language preferences, any-number sign-up, amount parsing in English, Malayalam and Manglish, yes/no understanding,
-and the Whisper and voice endpoints (with a mocked OpenAI).
+English words, names and numbers written in Malayalam script, the Whisper and voice endpoints (with a mocked OpenAI),
+and every step of sign-up and a payment landing on a fresh server copy (as on Vercel), including tampered state and forged logins.
 
 ## Honest limits
-- `docker compose up --build` was run and checked on Windows 11 with Docker Desktop (page, health check and a full payment).
+- `docker compose up --build` was run and checked on Windows 11 with Docker Desktop (page, health check, a full payment, and
+  15 users paying at the same time). The live Vercel link was checked with 12 users at a time and through the browser.
   Whisper and the server voice were tested with a mocked OpenAI, not a live key.
 - Malayalam accuracy on real Kerala accents has not been measured. Understanding is rule-based, not a language model, so unusual phrasing can be missed.
-- Malayalam spellings of names are matched from a fixed list (surnames like കുമാർ are not yet matched). Malayalam wording in prompts should be reviewed by a native speaker.
-- The bank, contacts and accounts are fictional. The OTP is a fixed demo code. SQLite, logins held in memory and one server process: not production security.
+- Malayalam spellings of names and cities are matched from a fixed list. Malayalam wording in prompts should be reviewed by a native speaker.
+- The bank, contacts and accounts are fictional. The OTP is a fixed demo code. SQLite per server copy, with each browser
+  carrying its own signed state: fine for a demo, not production security (that needs a shared database).
 - Not built: real UPI, biometrics, real SMS or emergency calls, Supabase, a language model.
 
 ## Files

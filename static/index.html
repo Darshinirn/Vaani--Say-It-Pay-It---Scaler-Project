@@ -136,8 +136,19 @@ const WD={zero:0,oh:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,ni
 const digits=s=>String(s).toLowerCase().split(/[\s,.-]+/).map(w=>w in WD?WD[w]:w.replace(/\D/g,"")).join("").replace(/\D/g,"");
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const rupee=n=>"₹ "+Number(n).toLocaleString("en-IN");
-async function api(path,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json","x-token":TOK},body:body?JSON.stringify(body):undefined});
- const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.detail||"Something went wrong."),{status:r.status});return j}
+/* Hosts like Vercel may answer each request from a different server copy, so the browser keeps the signed copy of this
+   user's state that the server sends ("carry") and sends it back with every request. Kept per mobile number, across reloads. */
+const CARRY={};
+function getCarry(){return CARRY[CUR]||store.get("vaani_carry_"+CUR)||""}
+function putCarry(c){if(!CUR||!c)return;CARRY[CUR]=c;store.set("vaani_carry_"+CUR,c)}
+async function api(path,body){const h={"Content-Type":"application/json","x-token":TOK},cv=CUR&&getCarry();if(cv)h["x-carry"]=cv;
+ const r=await fetch(path,{method:body?"POST":"GET",headers:h,body:body?JSON.stringify(body):undefined});
+ const j=await r.json().catch(()=>({}));if(j&&j.carry)putCarry(j.carry);
+ if(!r.ok)throw Object.assign(new Error(j.detail||"Something went wrong."),{status:r.status});return j}
+/* A request the server refused: say so out loud and go back to sign-in, never sit silently. */
+function relogin(e){const auth=e&&(e.status===401||e.status===403);ACTIVE=false;stopAll();
+ const m=auth?"Please log in again. Your money is safe.":((e&&e.message)||"Something went wrong. Please try again.");
+ const s=$("#say");if(s)s.textContent=m;speak(m,"en");if(auth)setTimeout(()=>mobile(),2500)}
 function view(h){$("#app").innerHTML=h;const e=$("#app h2");if(e){e.tabIndex=-1;e.focus()}window.scrollTo(0,0)}
 
 /* ---------- Vaani's voice: browser voice, or the server voice when the device has no Malayalam voice ---------- */
@@ -292,20 +303,20 @@ async function home(start){view(`<div class="top"><div class="brand"><div class=
  <nav class="bar" aria-label="Quick actions"><div><button data-act="bal"><b aria-hidden="true">₹</b>Balance</button><button data-act="tx"><b aria-hidden="true">☰</b>Recent</button><button data-act="send"><b aria-hidden="true">➤</b>Send money</button><button data-act="help"><b aria-hidden="true">✚</b>Help</button></div></nav>`);
  setChip();EX.forEach(e=>{const b=document.createElement("button");b.className="btn alt small";b.textContent=e;b.onclick=()=>turn(e,1);$("#chips").append(b)});
  const nz=document.createElement("button");nz.className="btn alt small";nz.textContent="Simulate noise";nz.onclick=()=>turn("mmm krrr",.3);$("#chips").append(nz);
- $("#talk").onclick=()=>{if(FINISH&&FINISH())return;if(ACTIVE){stopAll();return}ACTIVE=true;SILENT=0;mode("idle");api("/api/turn",{start:true}).then(handle)};
+ $("#talk").onclick=()=>{if(FINISH&&FINISH())return;if(ACTIVE){stopAll();return}ACTIVE=true;SILENT=0;mode("idle");api("/api/turn",{start:true}).then(handle).catch(relogin)};
  const ask={bal:"What is my balance?",tx:"Last transactions",help:"I need help"};
  $("#hbal").onclick=()=>turn(ask.bal,1);$("#htx").onclick=()=>turn(ask.tx,1);
  $$(".bar [data-act]").forEach(b=>b.onclick=()=>{const a=b.dataset.act;if(a==="send"){$("details").open=true;$("#q").focus();$("#q").scrollIntoView({block:"center"});speak("Say who you want to pay, or search below.")}else turn(ask[a],1)});
  $("#send").onclick=()=>{const v=$("#txt").value.trim();if(v){$("#txt").value="";turn(v,1)}};$("#txt").onkeydown=e=>{if(e.key==="Enter")$("#send").click()};
  $("#find").onclick=find;$("#q").onkeydown=e=>{if(e.key==="Enter")find()};
- $("#prep").onclick=async()=>{const a=parseInt($("#amt").value);if(!a){speak("Please enter an amount.");return}handle(await api("/api/pay/prepare",{contact_id:SEL,amount:a}))};
+ $("#prep").onclick=async()=>{const a=parseInt($("#amt").value);if(!a){speak("Please enter an amount.");return}try{handle(await api("/api/pay/prepare",{contact_id:SEL,amount:a}))}catch(e){relogin(e)}};
  $("#openset").onclick=openSettings;await refresh();
- if(start){const r=await api("/api/turn",{start:true});$("#say").textContent=r.say;await speak(r.say)}}
+ if(start){try{const r=await api("/api/turn",{start:true});$("#say").textContent=r.say;await speak(r.say)}catch(e){relogin(e)}}}
 let SEL=null;
 async function refresh(){try{const [m,h]=await Promise.all([api("/api/me"),api("/api/history")]);ENG=m.engines||ENG;setChip();$("#bal").textContent=rupee(m.balance);$("#acl").textContent=m.account+" account";
  $("#tx").innerHTML=h.items.length?h.items.slice(0,5).map(i=>{const s=SMAP[i.status]||["",i.status],d=new Date(i.created*1000).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
   return `<li><div class="av" aria-hidden="true">${esc(i.name[0])}</div><div><div class="who">${esc(i.name)}</div><div class="when">${d}</div></div><div class="amt">${rupee(i.amount)}</div><div style="text-align:right;grid-column:2/4"><span class="st ${i.status}">${s[0]} ${s[1]}</span></div></li>`}).join(""):`<li style="display:block"><p class="note">No payments yet. Say: “Send 100 rupees to Ashok Kumar”.</p></li>`}catch(e){}}
-async function find(){const q=$("#q").value.trim();if(!q)return;const r=await api("/api/contacts/search?q="+encodeURIComponent(q));
+async function find(){const q=$("#q").value.trim();if(!q)return;let r;try{r=await api("/api/contacts/search?q="+encodeURIComponent(q))}catch(e){return relogin(e)}
  $("#res").innerHTML=r.count?`<p class="note">${r.count} found${r.count>8?" (showing 8, add a city or surname)":""}</p>`:`<p class="err">Not available in the demo directory.</p>`;
  r.results.forEach(c=>{const b=document.createElement("button");b.className="btn alt";b.textContent=`${c.name}, ${c.city}, mobile ending ${c.last4}`;
   b.onclick=()=>{SEL=c.id;$("#amtbox").hidden=false;$("#amt").focus();speak(`${c.name} selected. Enter the amount.`)};$("#res").append(b)});
@@ -319,10 +330,10 @@ async function handle(r){if(!$("#say"))return;$("#say").textContent=r.say;$("#sa
  await speak(r.say);mode("idle");if(ACTIVE)listen()}
 async function turn(text,conf){const h=$("#heard");if(h)h.textContent=text?"You said: "+text:"(no speech heard)";
  if(!text){SILENT++;if(SILENT>=3){ACTIVE=false;await speak(tx("wait"));mode("idle");return}}else SILENT=0;
- mode("think");try{handle(await api("/api/turn",{text,confidence:conf}))}catch(e){if(e.status===401){speak("Please log in again.");welcome()}else{$("#say").textContent=e.message;mode("idle")}}}
+ mode("think");try{handle(await api("/api/turn",{text,confidence:conf}))}catch(e){if(e.status===401||e.status===403)relogin(e);else{$("#say").textContent=e.message;mode("idle")}}}
 async function confirmPay(id,pin){try{handle(await api("/api/pay/confirm",{pending_id:id,pin}))}
- catch(e){if(e.status){speak(e.message);return}$("#say").textContent=tx("net");await speak(tx("net"));try{const s=await api("/api/pay/status?pending_id="+id);$("#say").textContent=s.say;speak(s.say);refresh()}catch(_){speak("Still no connection. Please wait before trying again.")}}}
-async function cancelPay(id){handle(await api("/api/pay/cancel",{pending_id:id}))}
+ catch(e){if(e.status){return relogin(e)}$("#say").textContent=tx("net");await speak(tx("net"));try{const s=await api("/api/pay/status?pending_id="+id);$("#say").textContent=s.say;speak(s.say);refresh()}catch(_){speak("Still no connection. Please wait before trying again.")}}}
+async function cancelPay(id){try{handle(await api("/api/pay/cancel",{pending_id:id}))}catch(e){relogin(e)}}
 function stopAll(){ACTIVE=false;LID++;FINISH=null;stopAudio();try{STOPREC&&STOPREC()}catch(e){}try{SRR&&SRR.abort()}catch(e){}mode("idle")}
 
 /* ---------- settings ---------- */

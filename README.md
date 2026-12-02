@@ -1,7 +1,7 @@
 # Vaani: Say it, Pay it. Voice payments for elderly, rural and low-vision users (prototype)
 
 Speak to check your balance, hear recent payments (with status), find a person or shop, and send money, in
-**Malayalam, English or Manglish**. Vaani answers aloud in the language each user chooses at sign-up.
+**Malayalam, English or Manglish**. Vaani listens and answers aloud in the one language each user chooses at sign-up.
 **Test money only. No real bank, no real SMS, no biometrics.**
 
 **Live demo:** https://vaani-say-it-pay-it.vercel.app (open in Chrome, allow the microphone, use any 10-digit number and code `1234`).
@@ -41,8 +41,9 @@ With a key it says "Voice recognition: Whisper".
 ### Which browser
 | Device and browser | Talking to Vaani | Vaani speaking Malayalam |
 |---|---|---|
-| Android phone, **Chrome** (best) | English and Malayalam | Yes (Google voice; may need a one-time voice download) |
-| Laptop, **Chrome** | Yes | Often no Malayalam voice: replies show on screen (or turn on the server voice with a key) |
+| Android phone, **Chrome** (best) | English and Malayalam | Yes, natural Google voice (may need a one-time voice download) |
+| Laptop, **Microsoft Edge** | Expected to work (not tested by voice) | Yes, natural Microsoft voice (Sobhana), picked automatically |
+| Laptop, **Chrome** | Yes | No Malayalam voice: replies show in Malayalam and are spoken in English, with a tip to use Edge or Android |
 | iPhone / iPad, Safari | May work with Siri & Dictation on (not tested) | Depends on iOS voices |
 | Firefox | No speech recognition: use the typing box and buttons | English yes |
 
@@ -53,10 +54,11 @@ microphone" (type what you would say) and the on-screen **Yes / No** and **1 2 3
 1. Vaani greets in **English**. Enter **any 10-digit mobile number**.
 2. Enter the demo code **1234** on the keypad (clearly labelled TEST MODE; no SMS is sent).
 3. Vaani lists the **fictional bank accounts** made for that number and reads them out.
-4. Choose **the language you will speak** (Malayalam / English / both mixed), **the language Vaani replies in**
-   (Malayalam / English) and **the speed of Vaani's voice**. "Hear a sample" plays it at that speed.
+4. Choose **your language** (Malayalam / English / both mixed) and **the speed of Vaani's voice**. Vaani listens and replies
+   in that language (both mixed: it listens for Manglish and replies in Malayalam). "Hear a sample" plays it at that speed.
+   If the browser has no Malayalam voice, a note says so before you continue.
 5. Confirm your name, optionally add an emergency contact, create a 4-digit PIN on the keypad.
-From then on Vaani speaks in the chosen reply language. To change it, open **Settings**, or say "change language to Malayalam".
+To change the language later, open **Settings**, or say "change language to Malayalam".
 
 ## Home screen
 Big talk button · **Your balance** card · **Recent payments** with status (Successful, Failed, Cancelled, Expired) ·
@@ -84,7 +86,7 @@ If an amount is unclear, Vaani asks instead of guessing.
 | | With `OPENAI_API_KEY` | Without a key |
 |---|---|---|
 | Vaani listens | Records in the browser, sends audio to the server, which calls OpenAI Whisper (`whisper-1`) with a hint prompt of banking words and Manglish. The key never reaches the browser. | Browser speech recognition (Chrome) |
-| Vaani speaks | Device voice first; the server voice (`tts-1`) only when the device has no Malayalam voice | Device voice; if none for Malayalam, replies show on screen only, with a notice |
+| Vaani speaks | Device voice first; the server voice (`tts-1`) only when the device has no Malayalam voice | Device voice (natural Malayalam in Edge and Android Chrome). With no Malayalam voice, the reply shows in Malayalam and its English twin is spoken, with a notice |
 | Failure | A "key not set" or "service unavailable" notice, then automatic fallback to the browser | |
 Voice recordings are sent to OpenAI only when a key is set, and Vaani does not store them.
 
@@ -113,7 +115,7 @@ Model names can change over time: change the variables, not the code.
 | http://localhost:8000 does not load, but Docker says the container is running | Try **http://127.0.0.1:8000**. Some Windows PCs have another program on port 8000 for IPv6 `localhost`. |
 | `port is already allocated` | Another program uses port 8000. Change `"8000:8000"` to `"8080:8000"` in `docker-compose.yml` and open http://localhost:8080. |
 | Microphone not working | Click the icon left of the address bar → Microphone → Allow. On a phone, use an `https://` link. |
-| Vaani is silent in Malayalam | The device has no Malayalam voice. Use Android Chrome, install the Google Malayalam voice, or set `OPENAI_API_KEY` for the server voice. |
+| Vaani speaks English while the screen shows Malayalam | The browser has no Malayalam voice (Chrome on a laptop). Open Vaani in Microsoft Edge, or Chrome on Android, for a natural Malayalam voice. |
 | It hears me wrong | Check the "You said" line. In Settings, set "I will speak in" to the language you actually speak. Use the Yes / No buttons if needed. |
 | It stops listening too early or waits too long | Settings → "Wait after I stop talking": Short / Normal / Long. You can also tap the big button when you finish. |
 | "Please log in again" | The login expired (after 24 hours) or the server's `VAANI_SECRET` changed. Log in again with code `1234`; your account comes back. |
@@ -121,7 +123,7 @@ Model names can change over time: change the variables, not the code.
 
 ## Tests
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q      # 74 tests
+pip install -r requirements-dev.txt && python -m pytest -q      # 76 tests
 ```
 They cover the 14 acceptance scenarios (sign-up, login, balance from the database, contact search, the Rs 412 transfer, both balances,
 history, insufficient balance, wrong PIN and lockout, ambiguous recipient, cancellation, no double debit, manual fallback),

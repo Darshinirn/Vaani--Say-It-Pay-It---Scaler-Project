@@ -288,7 +288,18 @@ M = {
  "lang_ml": ("Okay, I will reply in Malayalam.", "ശരി, ഇനി മലയാളത്തിൽ മറുപടി നൽകാം."),
  "lang_keep": ("I will keep replying in {ln}. To change it, open Settings, or say: change language.", "ഞാൻ {ln}-ൽ തന്നെ മറുപടി നൽകും. മാറ്റാൻ സെറ്റിംഗ്സ് തുറക്കൂ, അല്ലെങ്കിൽ ഭാഷ മാറ്റൂ എന്ന് പറയൂ."),
 }
-def t(key, lang, **kw): return M[key][1 if lang == "ml" else 0].format(**kw)
+# Every Malayalam reply also gets its English twin (EN_OF), so a browser with no Malayalam voice can say the same reply
+# naturally in English while the screen shows Malayalam. Cleared at the start of each request.
+EN_OF = {}
+def t(key, lang, **kw):
+    if lang != "ml": return M[key][0].format(**kw)
+    msg = M[key][1].format(**kw)
+    EN_OF[msg] = M[key][0].format(**{k: EN_OF.get(v, v) if isinstance(v, str) else v for k, v in kw.items()})
+    return msg
+def t2(key, lang, parts):   # a reply built from parts that are themselves worded per language: parts(lang) -> fields
+    msg = t(key, lang, **parts(lang))
+    if lang == "ml": EN_OF[msg] = t(key, "en", **parts("en"))
+    return msg
 
 # ---------- understanding English, Malayalam and Manglish ----------
 def toks(x): return re.findall(r"[\w\u0d00-\u0d7f]+", x.lower())
@@ -506,7 +517,7 @@ def result_say(P, r, l):
     if k in ("over", "daylim"): return t("failed", l, r=t(k, l, lim=PER_TXN if k == "over" else PER_DAY))
     if k in ("nobal", "notfound", "badamt", "noacct"): return t("failed", l, r=t(k, l))
     if k in ("locked", "expired", "cancelled", "missing"): return t(k, l)
-    return t("failed", l, r="a system error. Nothing was sent." if l == "en" else "സിസ്റ്റം പിശക്. പണം അയച്ചില്ല.")
+    return t2("failed", l, lambda L: {"r": "a system error. Nothing was sent." if L == "en" else "സിസ്റ്റം പിശക്. പണം അയച്ചില്ല."})
 def history(P, l, n=3, status_only=False):
     with closing(db()) as c:
         rows = c.execute("""select p.amount, p.status, ct.name from pending_transfers p join contacts ct on ct.id=p.contact_id
@@ -514,9 +525,10 @@ def history(P, l, n=3, status_only=False):
     if not rows: return t("nostatus" if False else "nohist", l)
     word = {"success": ("successful", "വിജയിച്ചു"), "cancelled": ("cancelled", "റദ്ദാക്കി"), "failed": ("failed", "പരാജയപ്പെട്ടു"),
             "expired": ("expired", "കാലഹരണപ്പെട്ടു"), "pending": ("waiting for PIN", "പിൻ കാത്തിരിക്കുന്നു")}
-    w = lambda s: word[s][1 if l == "ml" else 0]
-    if status_only: r = rows[0]; return t("status", l, a=r["amount"], n=r["name"], s=w(r["status"]))
-    return t("hist", l, i="; ".join((f"{r['name']}-ന് {r['amount']} രൂപ, {w(r['status'])}" if l == "ml" else f"{r['amount']} rupees to {r['name']}, {w(r['status'])}") for r in rows))
+    w = lambda s, L: word[s][1 if L == "ml" else 0]
+    if status_only: r = rows[0]; return t2("status", l, lambda L: {"a": r["amount"], "n": r["name"], "s": w(r["status"], L)})
+    return t2("hist", l, lambda L: {"i": "; ".join((f"{r['name']}-ന് {r['amount']} രൂപ, {w(r['status'], L)}" if L == "ml" else
+                                                   f"{r['amount']} rupees to {r['name']}, {w(r['status'], L)}") for r in rows)})
 
 # ---------- the conversation ----------
 def new_sess(P): return dict(state="IDLE", lang=P["lang"], fails=0, menu=False, pool=[], cands=[], contact=None, amt=None, pend=None, last="")
@@ -530,7 +542,7 @@ def resolve(s, found, amt):
         return t("found", l, n=c["name"], c=c["city"], l=c["mobile"][-4:])
     if len(found) <= 3:
         s.update(state="PICK", cands=found, pool=found)
-        return t("pick", l, o="; ".join(f"{i+1}: {desc(c, l)}" for i, c in enumerate(found)))
+        return t2("pick", l, lambda L: {"o": "; ".join(f"{i+1}: {desc(c, L)}" for i, c in enumerate(found))})
     s.update(state="NARROW", pool=found[:200]); return t("narrow", l, k=len(found))
 
 def make_pending(s, P, c, amt):
@@ -550,10 +562,11 @@ def step(s, P, text, conf):
     sw = re.search(r"malayalam|മലയാളം", low), re.search(r"english|ഇംഗ്ലീഷ്", low)
     if (sw[0] or sw[1]) and has(low, LANGW):                       # explicit: "change language to Malayalam"
         P["lang"] = s["lang"] = "ml" if sw[0] else "en"
-        with closing(db()) as c: c.execute("update profiles set lang=? where id=?", (P["lang"], P["id"]))
+        if P["speak"] != "mixed": P["speak"] = P["lang"]        # one language: Vaani now also listens in it
+        with closing(db()) as c: c.execute("update profiles set lang=?, speak=? where id=?", (P["lang"], P["speak"], P["id"]))
         return t("lang_ml" if sw[0] else "lang_en", P["lang"])
     if (sw[0] or sw[1]) and len(w) <= 3:                           # just a language name: keep the language chosen at sign-up
-        return t("lang_keep", l, ln="മലയാളം" if l == "ml" else "English")
+        return t2("lang_keep", l, lambda L: {"ln": "മലയാളം" if L == "ml" else "English"})
     if has(low, SCAM): reset_flow(s); return t("scam", l)
     if has(low, CANCEL): reset_flow(s); return t("cancelled", l)
     if has(low, REPEAT) and s["last"]: return s["last"]
@@ -584,7 +597,7 @@ def step(s, P, text, conf):
         d4 = re.search(r"\b\d{4}\b", low)
         if d4: f = [c for c in s["pool"] if c["mobile"].endswith(d4.group())]
         else: f = match(text, s["pool"], city=True)
-        if not f: return t("narrow", l, k=len(s["pool"])) if st == "NARROW" else t("pick", l, o="; ".join(f"{i+1}: {desc(c, l)}" for i, c in enumerate(s["cands"])))
+        if not f: return t("narrow", l, k=len(s["pool"])) if st == "NARROW" else t2("pick", l, lambda L: {"o": "; ".join(f"{i+1}: {desc(c, L)}" for i, c in enumerate(s["cands"]))})
         return resolve(s, f, s["amt"])
     if st == "HELP_CONFIRM":
         if w & YES and not w & NO: s["state"] = "IDLE"; return t("emerg_call", l, n=P["emerg_name"])
@@ -614,7 +627,7 @@ def step(s, P, text, conf):
         found = match(text)
         if not found: return t("notfound", l)
         if len(found) > 3: s["pool"] = found[:200]; return t("narrow", l, k=len(found))
-        return t("contacts", l, o="; ".join(desc(c, l) for c in found))
+        return t2("contacts", l, lambda L: {"o": "; ".join(desc(c, L) for c in found)})
     return t("unknown", l)
 
 # ---------- API ----------
@@ -643,11 +656,12 @@ def sess(P):
 def accts(mobile):
     with closing(db()) as c: return [{"id": r["id"], "label": r["label"], "masked": mask(r["acct_no"]), "balance": r["balance"]} for r in c.execute("select * from accounts where owner_mobile=? order by id", (mobile,))]
 def out(s, P, msg, **extra):
-    s["last"] = msg; b = my_balance(P)
+    en = EN_OF.get(msg) or (s.get("last_en") if msg == s.get("last") else None)   # "repeat" says the last reply again
+    s["last"], s["last_en"] = msg, en; b = my_balance(P)
     pend = None
     if s["pend"]: pend = {"id": s["pend"], "amount": s["amt"], "to": s["contact"]["name"]}
-    return {"say": msg, "lang": s["lang"], "state": s["state"], "balance": b["balance"], "account": b["label"], "pending": pend, "needs_pin": s["state"] == "PIN",
-            "carry": export_state(P["mobile"]), **extra}
+    return {"say": msg, "say_en": en, "lang": s["lang"], "state": s["state"], "balance": b["balance"], "account": b["label"], "pending": pend,
+            "needs_pin": s["state"] == "PIN", "carry": export_state(P["mobile"]), **extra}
 
 def valid_mobile(m): return bool(re.fullmatch(r"\d{10}", m or ""))
 API_LOCK = asyncio.Lock()      # one API request at a time per server copy, so SQLite never sees two writers at once
@@ -657,6 +671,7 @@ async def carry_state(request: Request, call_next):   # load the state the brows
     path = request.url.path
     if not path.startswith("/api/") or path in SLOW_OR_STATELESS: return await call_next(request)
     async with API_LOCK:
+        EN_OF.clear()
         st = request.headers.get("x-carry")
         if st and path != "/api/reset": import_state(st)
         return await call_next(request)
@@ -684,16 +699,18 @@ def register(b: Reg, x_token: str = Header(None)):
     if b.lang not in ("en", "ml") or b.speak not in ("en", "ml", "mixed") or not b.name.strip(): raise HTTPException(400, "Name and languages are required.")
     if b.primary_account not in [a["id"] for a in accts(mob)]: raise HTTPException(400, "Choose one of your demo accounts.")
     rate = min(1.6, max(0.6, b.rate)); salt, pid = os.urandom(16), uuid.uuid4().hex
+    lang = b.speak if b.speak in ("en", "ml") else b.lang     # Vaani replies in the language you speak
     with closing(db()) as c:
         c.execute("insert into profiles(id,mobile,name,lang,pin_salt,pin_hash,primary_account,emerg_name,emerg_mobile,created,speak,rate) values(?,?,?,?,?,?,?,?,?,?,?,?)",
-                  (pid, mob, b.name.strip(), b.lang, salt, hpin(b.pin, salt), b.primary_account, (b.emerg_name or "").strip() or None, (b.emerg_mobile or "").strip() or None, now(), b.speak, rate))
+                  (pid, mob, b.name.strip(), lang, salt, hpin(b.pin, salt), b.primary_account, (b.emerg_name or "").strip() or None, (b.emerg_mobile or "").strip() or None, now(), b.speak, rate))
         audit(c, pid, "register", mob)
-    return {"ok": True, "name": b.name.strip(), "lang": b.lang, "speak": b.speak, "rate": rate, "carry": export_state(mob)}
+    return {"ok": True, "name": b.name.strip(), "lang": lang, "speak": b.speak, "rate": rate, "carry": export_state(mob)}
 @app.post("/api/profile/settings")
 def settings(b: Settings, x_token: str = Header(None)):
     _, P = who(x_token)
     lang, speak, rate = b.lang or P["lang"], b.speak or P["speak"], P["rate"] if b.rate is None else min(1.6, max(0.6, b.rate))
     if lang not in ("en", "ml") or speak not in ("en", "ml", "mixed"): raise HTTPException(400, "Unknown language choice.")
+    if speak in ("en", "ml"): lang = speak                    # Vaani replies in the language you speak
     with closing(db()) as c: c.execute("update profiles set lang=?, speak=?, rate=? where id=?", (lang, speak, rate, P["id"])); audit(c, P["id"], "settings", f"{lang} {speak} {rate}")
     return {"lang": lang, "speak": speak, "rate": rate, "carry": export_state(P["mobile"])}
 @app.get("/api/me")
@@ -729,7 +746,8 @@ def pay_status(pending_id: str, x_token: str = Header(None)):
     _, P = who(x_token)
     with closing(db()) as c: p = c.execute("select status, amount from pending_transfers where id=? and profile_id=?", (pending_id, P["id"])).fetchone()
     if not p: return {"status": "missing", "say": t("missing", P["lang"])}
-    return {"status": p["status"], "say": history(P, P["lang"], status_only=True)}
+    say = history(P, P["lang"], status_only=True)
+    return {"status": p["status"], "say": say, "say_en": EN_OF.get(say)}
 @app.get("/api/history")
 def hist(x_token: str = Header(None)):
     _, P = who(x_token)

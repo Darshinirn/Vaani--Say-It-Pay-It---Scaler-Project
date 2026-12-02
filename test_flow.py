@@ -263,3 +263,18 @@ def test_same_state_sent_twice_keeps_the_ledger_intact():
     new_server(); me(h)                                                 # a fresh copy rebuilds the payment with both ledger entries
     with vaani.closing(vaani.db()) as d:
         assert d.execute("select count(*) from ledger_entries").fetchone()[0] == 2 and d.execute("select sum(delta) from ledger_entries").fetchone()[0] == 0
+def test_one_language_choice_vaani_replies_in_the_language_you_speak():
+    r = c.post("/api/auth/verify", json={"mobile": "9000000003", "otp": "1234"}).json(); h = {"x-token": r["token"]}
+    reg = c.post("/api/profile/register", json={"name": "Meera Das", "speak": "ml", "lang": "en", "primary_account": r["accounts"][0]["id"], "pin": "1357"}, headers=h).json()
+    assert reg["lang"] == "ml" and "ബാലൻസ്" in say(h, "balance")["say"]                       # speaking Malayalam means Malayalam replies
+    s = c.post("/api/profile/settings", json={"speak": "en"}, headers=h).json(); assert s["lang"] == "en" and s["speak"] == "en"
+    assert "balance in your" in say(h, "balance")["say"]
+    r = say(h, "change language to Malayalam"); assert me(h)["lang"] == "ml" and me(h)["speak"] == "ml"   # listening follows too
+def test_malayalam_replies_come_with_an_english_twin_for_browsers_without_a_malayalam_voice():
+    h = login(lang="ml", mob="9000000002")
+    r = say(h, "balance"); assert "ബാലൻസ്" in r["say"] and r["say_en"] == "The balance in your Savings account is 18,000 rupees."
+    r = say(h, "Priya-kku 412 roopa ayakkanam"); assert "1: Priya Nair, Kochi, mobile ending 4321" in r["say_en"] and "മൊബൈൽ" in r["say"]
+    say(h, "cancel"); say(h, "send 6000 to Ashok Kumar"); r = say(h, "yes")
+    assert r["say_en"] == "The payment could not be completed: That is more than the test limit of 5000 rupees per payment. Nothing was prepared."
+    assert say(h, "repeat")["say_en"] == r["say_en"]
+    assert say(login(), "balance")["say_en"] is None                     # English replies need no twin

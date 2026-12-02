@@ -93,13 +93,10 @@ dialog::backdrop{background:rgba(16,42,67,.55)}
 </dialog>
 <dialog id="set" aria-labelledby="sett">
   <h2 id="sett">Settings</h2>
-  <fieldset><legend>I will speak in</legend>
+  <fieldset><legend>Your language</legend><p class="note">Vaani listens and replies in this language.</p>
     <label class="choice"><input type="radio" name="s_speak" value="ml"><span class="box"><b>Malayalam</b></span></label>
     <label class="choice"><input type="radio" name="s_speak" value="en"><span class="box"><b>English</b></span></label>
-    <label class="choice"><input type="radio" name="s_speak" value="mixed"><span class="box"><b>Both mixed (Manglish)</b></span></label></fieldset>
-  <fieldset><legend>Vaani should reply in</legend>
-    <label class="choice"><input type="radio" name="s_reply" value="ml"><span class="box"><b>Malayalam</b></span></label>
-    <label class="choice"><input type="radio" name="s_reply" value="en"><span class="box"><b>English</b></span></label></fieldset>
+    <label class="choice"><input type="radio" name="s_speak" value="mixed"><span class="box"><b>Both mixed (Manglish)</b><small>Vaani replies in Malayalam</small></span></label></fieldset>
   <fieldset><legend>Speed of Vaani's voice</legend><div class="seg">
     <label class="choice"><input type="radio" name="s_rate" value="0.8"><span class="box"><b>Slow</b></span></label>
     <label class="choice"><input type="radio" name="s_rate" value="1"><span class="box"><b>Normal</b></span></label>
@@ -117,11 +114,11 @@ dialog::backdrop{background:rgba(16,42,67,.55)}
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let TOK="",U={name:"",lang:"en",speak:"mixed",rate:1},ENG={stt:false,tts:false,note:""},CUR="",ACCTS=[],ACTIVE=false,WAIT=+(store.get("vaani_wait")||2500),STOPREC=null,SRR=null,AUDIO=null,SILENT=0,VOICES=[],NOTED=false,LID=0,FINISH=null,UTTS=[];
-const P={ // spoken prompts: [English, Malayalam]. English is used until the user picks a reply language.
+const P={ // spoken prompts: [English, Malayalam]. English is used until the user picks a language.
  welcome:["Namaskaram! Welcome to Vaani. I will help you with your banking activities using your voice. Let us set up your account.","നമസ്കാരം! വാണിയിലേക്ക് സ്വാഗതം. നിങ്ങളുടെ ശബ്ദം ഉപയോഗിച്ച് ബാങ്കിംഗ് കാര്യങ്ങളിൽ ഞാൻ സഹായിക്കാം. നമുക്ക് നിങ്ങളുടെ അക്കൗണ്ട് സജ്ജമാക്കാം."],
  mobile:["Please say or type your ten digit mobile number.","നിങ്ങളുടെ പത്തക്ക മൊബൈൽ നമ്പർ പറയുകയോ ടൈപ്പ് ചെയ്യുകയോ ചെയ്യൂ."],
  otp:["Enter the test code on the keypad. This is a demo code, 1234, not a real SMS.","കീപാഡിൽ ടെസ്റ്റ് കോഡ് നൽകൂ. ഇത് ഡെമോ കോഡ് 1234 ആണ്, യഥാർത്ഥ എസ്എംഎസ് അല്ല."],
- prefs:["Now choose the language you will speak, the language I should reply in, and how fast I should talk. Use Hear a sample to try it.","നിങ്ങൾ സംസാരിക്കുന്ന ഭാഷയും ഞാൻ മറുപടി പറയേണ്ട ഭാഷയും എന്റെ സംസാര വേഗവും തിരഞ്ഞെടുക്കൂ. കേൾക്കാൻ സാമ്പിൾ ബട്ടൺ ഉപയോഗിക്കൂ."],
+ prefs:["Now choose your language. I will listen and reply in it. Then choose how fast I should talk. Use Hear a sample to try it.","നിങ്ങളുടെ ഭാഷ തിരഞ്ഞെടുക്കൂ. ഞാൻ ആ ഭാഷയിൽ കേൾക്കുകയും മറുപടി പറയുകയും ചെയ്യും. എന്റെ സംസാര വേഗവും തിരഞ്ഞെടുക്കൂ. കേൾക്കാൻ സാമ്പിൾ ബട്ടൺ ഉപയോഗിക്കൂ."],
  sample:["This is how I will sound. I will speak at this speed.","ഞാൻ ഇങ്ങനെയാണ് സംസാരിക്കുക. ഈ വേഗത്തിലാണ് ഞാൻ സംസാരിക്കുക."],
  about:["Please confirm your name. You can also add an emergency contact. I will call them only if you ask for help and confirm.","പേര് സ്ഥിരീകരിക്കൂ. വേണമെങ്കിൽ അടിയന്തര കോൺടാക്റ്റും ചേർക്കാം. നിങ്ങൾ സഹായം ചോദിച്ച് സ്ഥിരീകരിച്ചാൽ മാത്രമേ ഞാൻ അവരെ വിളിക്കൂ."],
  pin:["Create a four digit PIN on the keypad. Never say your PIN aloud.","കീപാഡിൽ നാലക്ക പിൻ ഉണ്ടാക്കൂ. പിൻ ഒരിക്കലും ഉറക്കെ പറയരുത്."],
@@ -130,8 +127,9 @@ const P={ // spoken prompts: [English, Malayalam]. English is used until the use
  wait:["I will wait here. Tap the big button when you are ready.","ഞാൻ ഇവിടെ കാത്തിരിക്കാം. തയ്യാറാകുമ്പോൾ വലിയ ബട്ടൺ തൊടൂ."],
  net:["I could not reach the server. I am checking your payment status before anything is tried again.","സെർവറുമായി ബന്ധപ്പെടാനായില്ല. വീണ്ടും ശ്രമിക്കും മുമ്പ് പേയ്മെന്റ് സ്റ്റാറ്റസ് പരിശോധിക്കുന്നു."],
  saved:["Saved. I will use your new settings.","സേവ് ചെയ്തു. പുതിയ ക്രമീകരണങ്ങൾ ഉപയോഗിക്കാം."],
- novoice:["This device has no Malayalam voice, so Vaani's replies are shown on screen only. On Android Chrome you can install the Google Malayalam voice, or the app owner can switch on the server voice with an OpenAI key.","ഈ ഉപകരണത്തിൽ മലയാളം ശബ്ദമില്ല."]};
+ novoice:["This browser has no Malayalam voice, so Vaani shows its replies in Malayalam and says them in English. For a natural Malayalam voice, open Vaani in Microsoft Edge on a laptop or Chrome on an Android phone.","ഈ ബ്രൗസറിൽ മലയാളം ശബ്ദമില്ല. മറുപടികൾ മലയാളത്തിൽ കാണിക്കും, ഇംഗ്ലീഷിൽ പറയും. മലയാളം ശബ്ദത്തിന് ലാപ്ടോപ്പിൽ Microsoft Edge, അല്ലെങ്കിൽ ആൻഡ്രോയിഡ് ഫോണിൽ Chrome ഉപയോഗിക്കൂ."]};
 const tx=k=>P[k][U.lang==="ml"?1:0];
+const replyLang=speak=>speak==="en"?"en":"ml";   // Vaani replies in the language you speak; Manglish speakers hear Malayalam
 const WD={zero:0,oh:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9};
 const digits=s=>String(s).toLowerCase().split(/[\s,.-]+/).map(w=>w in WD?WD[w]:w.replace(/\D/g,"")).join("").replace(/\D/g,"");
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -159,14 +157,21 @@ function stopAudio(){try{window.speechSynthesis&&speechSynthesis.cancel()}catch(
 function browserSpeak(text,lang,rate){return new Promise(done=>{if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return done();speechSynthesis.cancel();
  let over=false;const end=()=>{if(!over){over=true;clearTimeout(guard);done()}},guard=setTimeout(end,4000+String(text).length*120/(rate||1));   // never hang if the browser drops onend
  const parts=(String(text).match(/[^.?!।]+[.?!।]*/g)||[]).map(s=>s.trim()).filter(Boolean);if(!parts.length)return end();   // one sentence at a time: Chrome can cut long speech off
- const L=lang==="ml"?"ml-IN":"en-IN",v=VOICES.find(v=>v.lang.replace("_","-").toLowerCase()===L.toLowerCase())||VOICES.find(v=>v.lang.toLowerCase().startsWith(lang));
+ const L=lang==="ml"?"ml-IN":"en-IN",v=pickVoice(lang);
  UTTS=parts.map(p=>{const u=new SpeechSynthesisUtterance(p);u.lang=L;u.rate=rate;if(v)u.voice=v;u.onerror=end;return u});   // kept in UTTS so Chrome does not lose onend
  UTTS[UTTS.length-1].onend=end;UTTS.forEach(u=>speechSynthesis.speak(u))})}
-async function speak(text,lang,rate){lang=lang||U.lang;rate=rate||U.rate;stopAudio();mode("speak");
- const noLocal=lang==="ml"&&VOICES.length>0&&!hasVoice("ml");
+/* Best voice for a language: Indian ones first (ml-IN, en-IN), then natural-sounding ones (Edge "Natural", Google). */
+function pickVoice(lang){const want=lang==="ml"?"ml":"en",exact=want+"-in",norm=v=>v.lang.toLowerCase().replace("_","-");
+ const score=v=>(norm(v)===exact?2:0)+(/natural|google/i.test(v.name)?1:0);
+ return VOICES.filter(v=>norm(v).startsWith(want)).sort((a,b)=>score(b)-score(a))[0]}
+/* Malayalam replies need a Malayalam voice: Edge (laptop) and Chrome (Android) have natural ones and are used automatically.
+   A browser without one shows the Malayalam reply and says its English twin (alt) in a natural English voice. */
+const ALT_EN={};Object.values(P).forEach(([en,ml])=>{ALT_EN[ml]=en});   // spoken prompts: Malayalam -> English
+async function speak(text,lang,rate,alt){lang=lang||U.lang;rate=rate||U.rate;stopAudio();mode("speak");if(!VOICES.length)loadVoices();
+ const noLocal=lang==="ml"&&!hasVoice("ml");
  if(noLocal&&ENG.tts){try{const r=await fetch("/api/tts",{method:"POST",headers:{"Content-Type":"application/json","x-token":TOK},body:JSON.stringify({text,lang,rate})});
    if(r.ok){const url=URL.createObjectURL(await r.blob());await new Promise(res=>{AUDIO=new Audio(url);AUDIO.onended=AUDIO.onerror=res;AUDIO.play().catch(res)});return}}catch(e){}}
- if(noLocal){if(!NOTED){NOTED=true;banner(P.novoice[0])}return}
+ if(noLocal){if(!NOTED&&$("#vnote")){NOTED=true;banner(P.novoice[1]+" "+P.novoice[0])}alt=alt||ALT_EN[text];return alt?browserSpeak(alt,"en",rate):undefined}
  await browserSpeak(text,lang,rate)}
 function banner(t){const b=$("#vnote");if(b){b.hidden=false;b.textContent=t}}
 function mode(m){const b=$("#talk");if(!b)return;b.className="mic "+(m==="idle"?"":m);const s={idle:"Tap and speak",listen:"Listening",think:"Thinking",speak:"Vaani is speaking"}[m];$("#tl").textContent=ACTIVE&&m==="idle"?"Tap to stop":s;
@@ -251,22 +256,22 @@ function accounts(){const list=ACCTS.map((a,i)=>`${i+1}: ${a.label} account, end
  $("#mic").onclick=async()=>{const t=await dictateOnce("en");const n=parseInt(digits(t))||({one:1,two:2,three:3}[t.toLowerCase().replace(/\W/g,"")]||0),r=$$("[name=ac]")[n-1];if(r){r.checked=true;speak(`Account ${n} selected.`,"en")}};
  $("#again").onclick=()=>speak(say,"en");$("#back").onclick=otp;$("#next").onclick=()=>prefs($("[name=ac]:checked").value);speak(say,"en")}
 function prefs(acct){
- shell(4,"Languages and voice",`<fieldset><legend>I will speak in</legend>
+ shell(4,"Language and voice",`<fieldset><legend>Your language</legend><p class="note">Vaani listens and replies in this language.</p>
   <label class="choice"><input type="radio" name="speak" value="ml"><span class="box"><b>Malayalam</b></span></label>
   <label class="choice"><input type="radio" name="speak" value="en"><span class="box"><b>English</b></span></label>
-  <label class="choice"><input type="radio" name="speak" value="mixed" checked><span class="box"><b>Both mixed (Manglish)</b><small>For example: Priya-kku 500 rupees ayakkanam</small></span></label></fieldset>
-  <fieldset><legend>Vaani should reply in</legend>
-  <label class="choice"><input type="radio" name="reply" value="ml"><span class="box"><b>Malayalam</b></span></label>
-  <label class="choice"><input type="radio" name="reply" value="en" checked><span class="box"><b>English</b></span></label></fieldset>
+  <label class="choice"><input type="radio" name="speak" value="mixed" checked><span class="box"><b>Both mixed (Manglish)</b><small>For example: Priya-kku 500 rupees ayakkanam. Vaani replies in Malayalam.</small></span></label></fieldset>
+  <p class="banner" id="mltip" hidden></p>
   <fieldset><legend>Speed of Vaani's voice</legend><div class="seg">
   <label class="choice"><input type="radio" name="rate" value="0.8"><span class="box"><b>Slow</b></span></label>
   <label class="choice"><input type="radio" name="rate" value="1" checked><span class="box"><b>Normal</b></span></label>
   <label class="choice"><input type="radio" name="rate" value="1.3"><span class="box"><b>Fast</b></span></label></div></fieldset>
   <button class="btn alt full" id="sample">🔊 Hear a sample</button><button class="btn full" id="next">Continue</button>`,true);
- const cur=()=>({speak:$("[name=speak]:checked").value,lang:$("[name=reply]:checked").value,rate:+$("[name=rate]:checked").value});
+ const cur=()=>{const s=$("[name=speak]:checked").value;return {speak:s,lang:replyLang(s),rate:+$("[name=rate]:checked").value}};
  $("#sample").onclick=()=>{const c=cur();speak(P.sample[c.lang==="ml"?1:0],c.lang,c.rate)};
  $("#again").onclick=()=>speak(tx("prefs"),"en");$("#back").onclick=accounts;
- $("#next").onclick=()=>{Object.assign(U,cur());about(acct)};speak(tx("prefs"),"en")}
+ $("#next").onclick=()=>{Object.assign(U,cur());about(acct)};
+ const tip=()=>{if(!VOICES.length)loadVoices();const t=$("#mltip");if(t){t.hidden=cur().lang!=="ml"||hasVoice("ml");t.textContent=P.novoice[0]}};   // say so before sign-up
+ $$("[name=speak]").forEach(r=>r.onchange=tip);tip();speak(tx("prefs"),"en")}
 function about(acct){shell(5,"About you",`<label class="l" for="nm">Your name</label><input id="nm" type="text" value="${esc(U.name)}" autocomplete="off">
  <button class="btn alt full" id="mic">🎤 Say your name</button>
  <p class="note">Optional: an emergency contact. Vaani calls them only when you ask for help and confirm. In this demo no real call is made.</p>
@@ -311,7 +316,7 @@ async function home(start){view(`<div class="top"><div class="brand"><div class=
  $("#find").onclick=find;$("#q").onkeydown=e=>{if(e.key==="Enter")find()};
  $("#prep").onclick=async()=>{const a=parseInt($("#amt").value);if(!a){speak("Please enter an amount.");return}try{handle(await api("/api/pay/prepare",{contact_id:SEL,amount:a}))}catch(e){relogin(e)}};
  $("#openset").onclick=openSettings;await refresh();
- if(start){try{const r=await api("/api/turn",{start:true});$("#say").textContent=r.say;await speak(r.say)}catch(e){relogin(e)}}}
+ if(start){try{const r=await api("/api/turn",{start:true});$("#say").textContent=r.say;await speak(r.say,r.lang,null,r.say_en)}catch(e){relogin(e)}}}
 let SEL=null;
 async function refresh(){try{const [m,h]=await Promise.all([api("/api/me"),api("/api/history")]);ENG=m.engines||ENG;setChip();$("#bal").textContent=rupee(m.balance);$("#acl").textContent=m.account+" account";
  $("#tx").innerHTML=h.items.length?h.items.slice(0,5).map(i=>{const s=SMAP[i.status]||["",i.status],d=new Date(i.created*1000).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
@@ -324,22 +329,22 @@ async function find(){const q=$("#q").value.trim();if(!q)return;let r;try{r=awai
 function choices(r){const y=$("#yn");if(!y)return;y.innerHTML="";y.hidden=true;let opts=[];
  if(r.state==="VERIFY"||r.state==="HELP_CONFIRM")opts=[["Yes","yes"],["No","no"]];else if(r.state==="PICK")opts=[["1","one"],["2","two"],["3","three"]];
  opts.forEach(([t,v])=>{const b=document.createElement("button");b.className="btn"+(t==="No"?" alt":"");b.textContent=t;b.onclick=()=>{stopAudio();hush();turn(v,1)};y.append(b)});y.hidden=!opts.length}
-async function handle(r){if(!$("#say"))return;$("#say").textContent=r.say;$("#say").lang=U.lang==="ml"?"ml":"en";if(r.balance!=null)$("#bal").textContent=rupee(r.balance);
+async function handle(r){if(!$("#say"))return;if(r.lang)U.lang=r.lang;$("#say").textContent=r.say;$("#say").lang=U.lang==="ml"?"ml":"en";if(r.balance!=null)$("#bal").textContent=rupee(r.balance);
  choices(r);refresh();
- if(r.needs_pin&&r.pending){const p=r.pending;await speak(r.say);keypad(`PIN to pay ${rupee(p.amount)} to ${p.to}`,"Type your PIN. Never say it aloud.",pin=>confirmPay(p.id,pin),()=>cancelPay(p.id));return}
- await speak(r.say);mode("idle");if(ACTIVE)listen()}
+ if(r.needs_pin&&r.pending){const p=r.pending;await speak(r.say,null,null,r.say_en);keypad(`PIN to pay ${rupee(p.amount)} to ${p.to}`,"Type your PIN. Never say it aloud.",pin=>confirmPay(p.id,pin),()=>cancelPay(p.id));return}
+ await speak(r.say,null,null,r.say_en);mode("idle");if(ACTIVE)listen()}
 async function turn(text,conf){const h=$("#heard");if(h)h.textContent=text?"You said: "+text:"(no speech heard)";
  if(!text){SILENT++;if(SILENT>=3){ACTIVE=false;await speak(tx("wait"));mode("idle");return}}else SILENT=0;
  mode("think");try{handle(await api("/api/turn",{text,confidence:conf}))}catch(e){if(e.status===401||e.status===403)relogin(e);else{$("#say").textContent=e.message;mode("idle")}}}
 async function confirmPay(id,pin){try{handle(await api("/api/pay/confirm",{pending_id:id,pin}))}
- catch(e){if(e.status){return relogin(e)}$("#say").textContent=tx("net");await speak(tx("net"));try{const s=await api("/api/pay/status?pending_id="+id);$("#say").textContent=s.say;speak(s.say);refresh()}catch(_){speak("Still no connection. Please wait before trying again.")}}}
+ catch(e){if(e.status){return relogin(e)}$("#say").textContent=tx("net");await speak(tx("net"));try{const s=await api("/api/pay/status?pending_id="+id);$("#say").textContent=s.say;speak(s.say,null,null,s.say_en);refresh()}catch(_){speak("Still no connection. Please wait before trying again.")}}}
 async function cancelPay(id){try{handle(await api("/api/pay/cancel",{pending_id:id}))}catch(e){relogin(e)}}
 function stopAll(){ACTIVE=false;LID++;FINISH=null;stopAudio();try{STOPREC&&STOPREC()}catch(e){}try{SRR&&SRR.abort()}catch(e){}mode("idle")}
 
 /* ---------- settings ---------- */
 function openSettings(){const d=$("#set");stopAll();const set=(n,v)=>{const e=$(`[name=${n}][value="${v}"]`);e&&(e.checked=true)};
- set("s_speak",U.speak);set("s_reply",U.lang);set("s_rate",String(U.rate===1.3||U.rate===0.8?U.rate:1));set("s_wait",String(WAIT));
- const cur=()=>({speak:$("[name=s_speak]:checked").value,lang:$("[name=s_reply]:checked").value,rate:+$("[name=s_rate]:checked").value});
+ set("s_speak",U.speak);set("s_rate",String(U.rate===1.3||U.rate===0.8?U.rate:1));set("s_wait",String(WAIT));
+ const cur=()=>{const s=$("[name=s_speak]:checked").value;return {speak:s,lang:replyLang(s),rate:+$("[name=s_rate]:checked").value}};
  $("#s_sample").onclick=()=>{const c=cur();speak(P.sample[c.lang==="ml"?1:0],c.lang,c.rate)};
  $("#s_save").onclick=async()=>{const c=cur();WAIT=+$("[name=s_wait]:checked").value;store.set("vaani_wait",WAIT);try{await api("/api/profile/settings",c);Object.assign(U,c);d.close();speak(tx("saved"));refresh()}catch(e){speak(e.message)}};
  $("#s_out").onclick=()=>{d.close();stopAll();TOK="";U={name:"",lang:"en",speak:"mixed",rate:1};welcome()};$("#s_close").onclick=()=>d.close();d.showModal()}

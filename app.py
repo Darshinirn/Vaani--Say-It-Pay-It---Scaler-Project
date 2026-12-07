@@ -609,6 +609,8 @@ def bank_name(c):   # the name registered at the bank behind a contact's number;
     try: p = lookup(c["mobile"])
     except upi.UPIError: return ""
     return p.name if p else ""
+def paid_name(c):   # who the PIN prompt and the receipt name: the bank's name once UPI has said it, else the contact's own
+    return (c.get("mine") or c.get("owner")) and bank_name(c) or c["name"]
 def same_person(saved, registered):   # "Ammu Chechi" and "Ammu Krishnan" share a name; "Electricity Office" and "Ravi Kumar" do not
     a, b = {pkey(w) for w in words_of(saved)}, {pkey(w) for w in words_of(registered)}
     return any(x == y or (min(len(x), len(y)) >= 3 and (x.startswith(y) or y.startswith(x))) for x in a for y in b)
@@ -747,7 +749,7 @@ def result_say(P, r, l):
     k = r["key"]
     if k == "success":
         p = r["pend"]
-        with closing(db()) as c: n = c.execute("select name from contacts where id=?", (p["contact_id"],)).fetchone()["name"]
+        with closing(db()) as c: n = paid_name(dict(c.execute("select name, mobile, owner, 0 as mine from contacts where id=?", (p["contact_id"],)).fetchone()))
         return t("success_ref" if r.get("rrn") else "success", l, a=f"{p['amount']:,}", n=n, b=f"{my_balance(P)['balance']:,}", r=(r.get("rrn") or "")[-4:])
     if k == "declined":
         why = WHY.get(r.get("code"), (r.get("why") or "no reason was given", "ബാങ്ക് കാരണം പറഞ്ഞില്ല"))
@@ -804,7 +806,7 @@ def make_pending(s, P, c, amt):
     err, pend = prepare_transfer(P, c["id"], amt)
     if err: reset_flow(s); return t("failed", s["lang"], r=t(err, s["lang"], lim=PER_TXN if err == "over" else PER_DAY))
     s.update(state="PIN", contact=c, amt=amt, pend=pend["id"], pool=[], cands=[])
-    return t("confirm_bio" if has_passkey(P["mobile"]) else "confirm_pay", s["lang"], a=f"{amt:,}", acct=pend["acct"], n=c["name"])
+    return t("confirm_bio" if has_passkey(P["mobile"]) else "confirm_pay", s["lang"], a=f"{amt:,}", acct=pend["acct"], n=paid_name(c))
 
 def step(s, P, text, conf):
     l = s["lang"] = P["lang"]; text = join_numbers(mlfix((text or "").strip()))
@@ -951,7 +953,7 @@ def out(s, P, msg, **extra):
     en = EN_OF.get(msg) or (s.get("last_en") if msg == s.get("last") else None)   # "repeat" says the last reply again
     s["last"], s["last_en"] = msg, en; b = my_balance(P)
     pend = None
-    if s["pend"]: pend = {"id": s["pend"], "amount": s["amt"], "to": s["contact"]["name"]}
+    if s["pend"]: pend = {"id": s["pend"], "amount": s["amt"], "to": paid_name(s["contact"])}
     return {"say": msg, "say_en": en, "lang": s["lang"], "state": s["state"], "balance": b["balance"], "account": b["label"], "pending": pend,
             "needs_pin": s["state"] == "PIN", "bio": has_passkey(P["mobile"]), "end": s.pop("bye", False), "show": s.pop("show", None),
             "carry": export_state(P["mobile"]), **extra}

@@ -448,10 +448,13 @@ def test_a_declined_upi_payment_moves_nothing_and_a_pending_one_settles_once():
 def test_a_phone_contact_is_checked_against_the_name_at_the_bank():
     h = login(); add_mine(h, [{"name": "Electricity Office", "tel": ["98476 54321"]}, {"name": "Priya Chechi", "tel": ["9846510987"]}, PHONE[0]])
     r = say(h, "Send 300 rupees to Electricity Office")
-    assert "saved as Electricity Office, but on UPI it is registered to Priya Nair" in r["say"], r["say"]; say(h, "cancel")
+    assert "saved as Electricity Office, but on UPI it is registered to Priya Nair" in r["say"], r["say"]
+    r = say(h, "yes"); assert "300 rupees from your Savings account to Priya Nair" in r["say"] and r["pending"]["to"] == "Priya Nair", r   # the name just heard
+    r = pay(h, r["pending"]["id"], "2468"); assert r["ok"] and "300 rupees to Priya Nair was successful" in r["say"], r["say"]
     r = say(h, "Send 300 rupees to Priya Chechi"); assert "registered to Priya Menon" in r["say"] and "Please check" not in r["say"], r["say"]; say(h, "cancel")
     r = say(h, "Send 300 rupees to Amma"); assert "in your phone contacts" in r["say"] and "UPI" not in r["say"], r["say"]   # no name at the bank: own words only
-    r = say(h, "yes"); assert pay(h, r["pending"]["id"], "2468")["ok"]                                  # the sandbox still pays it
+    r = say(h, "yes"); assert "to Amma" in r["say"] and r["pending"]["to"] == "Amma", r["say"]
+    r = pay(h, r["pending"]["id"], "2468"); assert r["ok"] and "300 rupees to Amma was successful" in r["say"], r["say"]   # the sandbox still pays it
 
 def test_any_upi_rail_plugs_in_by_subclassing(monkeypatch):
     calls = []

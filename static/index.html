@@ -321,7 +321,8 @@ function accounts(){const list=ACCTS.map((a,i)=>`${i+1}: ${a.label} account, end
  const ORDW={one:1,first:1,onnu:1,"ഒന്ന്":1,"1":1,two:2,second:2,randu:2,"രണ്ട്":2,"2":2,three:3,third:3,moonnu:3,"മൂന്ന്":3,"3":3};
  const pick=t=>{let n=0;for(const w of words(t))if(ORDW[w]){n=ORDW[w];break}
   if(!n){const i=ACCTS.findIndex(a=>t.toLowerCase().includes(a.label.toLowerCase()));if(i>=0)n=i+1}return n>=1&&n<=ACCTS.length?n:0};
- const run=()=>hearStep("en-IN",async t=>{const n=pick(t);if(!n)return false;$$("[name=ac]")[n-1].checked=true;
+ const run=()=>hearStep("en-IN",async t=>{const n=pick(t);   // not one of these accounts: read the real choices again
+  if(!n)return `Your accounts are: ${ACCTS.map((a,i)=>`${i+1}, ${a.label}`).join("; ")}. Say the number or the name.`;$$("[name=ac]")[n-1].checked=true;
   await speak(`${ACCTS[n-1].label} account selected.`,"en");$("#next").click();return true});
  $("#mic").onclick=()=>{hush();run()};$("#again").onclick=()=>speak(say,"en");$("#back").onclick=otp;$("#next").onclick=()=>prefs($("[name=ac]:checked").value);
  (async()=>{const v0=VIEWN;await speak(say,"en");if(VIEWN===v0)run()})()}

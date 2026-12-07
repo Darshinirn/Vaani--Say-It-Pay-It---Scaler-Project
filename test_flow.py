@@ -278,3 +278,15 @@ def test_malayalam_replies_come_with_an_english_twin_for_browsers_without_a_mala
     assert r["say_en"] == "The payment could not be completed: That is more than the test limit of 5000 rupees per payment. Nothing was prepared."
     assert say(h, "repeat")["say_en"] == r["say_en"]
     assert say(login(), "balance")["say_en"] is None                     # English replies need no twin
+def test_thank_you_ends_the_conversation_but_never_a_payment_in_progress():
+    h = login(); r = say(h, "thank you"); assert r["end"] and "Hey Vaani" in r["say"] and r["state"] == "IDLE"
+    assert say(h, "What is my balance?")["end"] is False
+    say(h, "Send 412 rupees to Ashok Kumar"); r = say(h, "yes thank you"); assert r["needs_pin"] and not r["end"]   # still a yes
+    h2 = login(lang="ml", mob="9000000002"); r = say(h2, "നന്ദി"); assert r["end"] and "ഹേ വാണി" in r["say"] and r["say_en"].startswith("Okay. Say Hey Vaani")
+
+
+def test_a_new_user_is_welcomed_not_welcomed_back():
+    h = login(lang="ml", mob="9000000003")
+    r = c.post("/api/turn", json={"start": True, "first": True}, headers=h).json()
+    assert "വാണിയിലേക്ക് സ്വാഗതം" in r["say"] and r["say_en"].startswith("Welcome to Vaani")
+    assert "വീണ്ടും സ്വാഗതം" in c.post("/api/turn", json={"start": True}, headers=h).json()["say"]

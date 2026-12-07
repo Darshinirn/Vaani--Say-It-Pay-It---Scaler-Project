@@ -250,6 +250,7 @@ def day0(): return now() - now() % 86400
 
 # ---------- what Vaani says: English, Malayalam ----------
 M = {
+ "welcome_new": ("Welcome to Vaani, {n}. You can check your balance or send money. What would you like to do?", "വാണിയിലേക്ക് സ്വാഗതം, {n}. ബാലൻസ് നോക്കാം, പണം അയക്കാം. എന്താണ് ചെയ്യേണ്ടത്?"),
  "welcome_back": ("Welcome back, {n}. What would you like to do today?", "വീണ്ടും സ്വാഗതം, {n}. ഇന്ന് എന്താണ് ചെയ്യേണ്ടത്?"),
  "bal": ("The balance in your {acct} account is {a} rupees.", "നിങ്ങളുടെ {acct} അക്കൗണ്ടിലെ ബാലൻസ് {a} രൂപയാണ്."),
  "noheard": ("I couldn't hear that clearly. Please say it again.", "വ്യക്തമായി കേട്ടില്ല. ദയവായി ഒന്നുകൂടി പറയൂ."),
@@ -286,6 +287,7 @@ M = {
  "emerg_call": ("Calling {n} now. This is a demo, so no real call is made.", "{n}-നെ വിളിക്കുന്നു. ഇത് ഡെമോ ആയതിനാൽ യഥാർത്ഥ കോൾ പോകില്ല."),
  "lang_en": ("Okay, I will reply in English.", "ശരി, ഇനി ഇംഗ്ലീഷിൽ മറുപടി നൽകാം."),
  "lang_ml": ("Okay, I will reply in Malayalam.", "ശരി, ഇനി മലയാളത്തിൽ മറുപടി നൽകാം."),
+ "bye": ("Okay. Say Hey Vaani whenever you need me.", "ശരി. ആവശ്യമുള്ളപ്പോൾ ഹേ വാണി എന്ന് വിളിക്കൂ."),
  "lang_keep": ("I will keep replying in {ln}. To change it, open Settings, or say: change language.", "ഞാൻ {ln}-ൽ തന്നെ മറുപടി നൽകും. മാറ്റാൻ സെറ്റിംഗ്സ് തുറക്കൂ, അല്ലെങ്കിൽ ഭാഷ മാറ്റൂ എന്ന് പറയൂ."),
 }
 # Every Malayalam reply also gets its English twin (EN_OF), so a browser with no Malayalam voice can say the same reply
@@ -317,6 +319,7 @@ EMERG = ["emergency", "അടിയന്തര", "എമർജൻസി"]      
 HELP = ["help", "sahayam", "സഹായം", "ഹെൽപ്പ്"]     # emergency only when no payment is asked for ("help me send money")
 FIND = ["find", "search", "contact", "കണ്ടുപിടി", "കോൺടാക്റ്റ്", "ഫൈൻഡ്", "സെർച്ച്"]
 LANGW = ["language", "bhasha", "ഭാഷ"]
+BYE = ["bye", "thank you", "thanks", "that's all", "that is all", "nothing else", "nanni", "നന്ദി", "mathi", "മതി", "pinne kaanam", "പിന്നെ കാണാം"]
 # Includes how speech recognition often writes a short "yes" ("s", "yash"), and English said while it listens in Malayalam ("യെസ്").
 YES = {"yes", "yeah", "yea", "ya", "yah", "yep", "yup", "s", "yas", "yash", "ok", "okay", "k", "correct", "right", "sure", "proceed",
        "confirm", "done", "fine", "go", "haan", "han", "ji", "athe", "aanu", "sheri", "seri", "sari", "venam", "uvvu",
@@ -603,6 +606,8 @@ def step(s, P, text, conf):
         if w & YES and not w & NO: s["state"] = "IDLE"; return t("emerg_call", l, n=P["emerg_name"])
         if w & NO and not w & YES: reset_flow(s); return t("cancelled", l)
         return t("yesno", l)
+    if st in ("IDLE", "ASK_PAYEE") and has(low, BYE) and len(w) <= 5:   # "thank you", "bye": the page goes back to waiting for "Hey Vaani"
+        reset_flow(s); s["bye"] = True; return t("bye", l)
     sending = sends(low)
     if s["menu"] and not (sending or has(low, BAL + HIST)):       # numbered menu after repeated noise
         s["menu"] = False
@@ -637,7 +642,7 @@ class Reg(BaseModel):
     name: str; lang: str = "en"; speak: str = "mixed"; rate: float = 1.0; primary_account: str; pin: str; emerg_name: Optional[str] = None; emerg_mobile: Optional[str] = None
 class Settings(BaseModel): lang: Optional[str] = None; speak: Optional[str] = None; rate: Optional[float] = None
 class Say(BaseModel): text: str; lang: str = "en"; rate: float = 1.0
-class Turn(BaseModel): text: str = ""; confidence: float = 1.0; start: bool = False
+class Turn(BaseModel): text: str = ""; confidence: float = 1.0; start: bool = False; first: bool = False
 class Prep(BaseModel): contact_id: int; amount: int
 class Conf(BaseModel): pending_id: str; pin: str
 class Canc(BaseModel): pending_id: str
@@ -661,7 +666,7 @@ def out(s, P, msg, **extra):
     pend = None
     if s["pend"]: pend = {"id": s["pend"], "amount": s["amt"], "to": s["contact"]["name"]}
     return {"say": msg, "say_en": en, "lang": s["lang"], "state": s["state"], "balance": b["balance"], "account": b["label"], "pending": pend,
-            "needs_pin": s["state"] == "PIN", "carry": export_state(P["mobile"]), **extra}
+            "needs_pin": s["state"] == "PIN", "end": s.pop("bye", False), "carry": export_state(P["mobile"]), **extra}
 
 def valid_mobile(m): return bool(re.fullmatch(r"\d{10}", m or ""))
 API_LOCK = asyncio.Lock()      # one API request at a time per server copy, so SQLite never sees two writers at once
@@ -725,7 +730,7 @@ def search(q: str, x_token: str = Header(None)):
 @app.post("/api/turn")
 def turn(b: Turn, x_token: str = Header(None)):
     _, P = who(x_token); s = sess(P); s["lang"] = P["lang"]
-    return out(s, P, t("welcome_back", s["lang"], n=P["name"].split()[0]) if b.start else step(s, P, b.text, b.confidence))
+    return out(s, P, t("welcome_new" if b.first else "welcome_back", s["lang"], n=P["name"].split()[0]) if b.start else step(s, P, b.text, b.confidence))
 @app.post("/api/pay/prepare")                         # manual (non-voice) path uses the same engine
 def pay_prepare(b: Prep, x_token: str = Header(None)):
     _, P = who(x_token); s = sess(P); reset_flow(s)

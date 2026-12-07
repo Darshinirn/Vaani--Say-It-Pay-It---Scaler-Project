@@ -6,6 +6,10 @@ Speak to check your balance, hear recent payments (with status), find a person o
 
 **Live demo:** https://vaani-say-it-pay-it.vercel.app (open in Chrome, allow the microphone, use any 10-digit number and code `1234`).
 
+**Hands-free:** tap **Begin** once (browsers need one tap before a page may speak). After that, every sign-up page is
+answered by voice and moves on by itself, and at home you call Vaani by saying **"Hey Vaani"**, even in one breath:
+"Hey Vaani, what is my balance?". Say "thank you" when you are done. Only the PIN is typed, never spoken.
+
 ## Start it (one command)
 
 You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows, macOS) or Docker Engine with the
@@ -51,19 +55,28 @@ Everything also works without speaking: "Pay without speaking" (search, amount, 
 microphone" (type what you would say) and the on-screen **Yes / No** and **1 2 3** buttons.
 
 ## How a new user signs up
-1. Vaani greets in **English**. Enter **any 10-digit mobile number**.
-2. Enter the demo code **1234** on the keypad (clearly labelled TEST MODE; no SMS is sent).
-3. Vaani lists the **fictional bank accounts** made for that number and reads them out.
-4. Choose **your language** (Malayalam / English / both mixed) and **the speed of Vaani's voice**. Vaani listens and replies
-   in that language (both mixed: it listens for Manglish and replies in Malayalam). "Hear a sample" plays it at that speed.
+Every page can be answered by voice or by tapping. When Vaani hears what a page needs, it fills it in, says it back and moves on.
+1. Vaani greets in **English**. Say or type **any 10-digit mobile number** ("nine triple zero, triple zero, double zero one" works).
+2. Say or type the demo code **1234** (clearly labelled TEST MODE; no SMS is sent).
+3. Vaani reads out the **fictional bank accounts** made for that number. Say "the second one", "two" or "savings".
+4. Say **your language** and, if you like, **the speed of Vaani's voice**, for example "Malayalam, slow". Vaani listens and
+   replies in that language (both mixed: it listens for Manglish and replies in Malayalam). "Hear a sample" plays it at that speed.
    If the browser has no Malayalam voice, a note says so before you continue.
-5. Confirm your name, optionally add an emergency contact, create a 4-digit PIN on the keypad.
+5. Say or confirm your name ("yes" or "no" is never taken as a name), optionally name an emergency contact and say their
+   number (asked again if not all ten digits are heard; "skip" leaves it out), then create a 4-digit PIN on the keypad.
+On this device the login is remembered for a day, so a returning user goes straight to the home screen.
 To change the language later, open **Settings**, or say "change language to Malayalam".
 
 ## Home screen
 Big talk button · **Your balance** card · **Recent payments** with status (Successful, Failed, Cancelled, Expired) ·
 quick bar: Balance, Recent, Send money, Help · on-screen **Yes / No** and **1 2 3** buttons when Vaani asks a question ·
 "Pay without speaking" · Settings (languages, voice speed, **how long Vaani waits after you stop talking**).
+
+**"Hey Vaani":** after its greeting Vaani listens once; if nobody speaks, it waits quietly for "Hey Vaani" (the home
+screen shows "Say “Hey Vaani” to start", with a 🎙 while it is listening). Say "Hey Vaani" and it answers "Yes, how can I help?",
+or say the whole request in one breath. It also hears "Vaani", "Hi Vaani" and "ഹേ വാണി". "Thank you", "that's all", "nanni"
+or "mathi" end the conversation and Vaani goes back to waiting (never in the middle of a payment). Settings → Hands-free
+turns this off; then the big button starts each conversation.
 
 Listening is built for slow speakers: Vaani keeps listening through short pauses, shows the words as they are heard,
 starts listening only after it has finished speaking, and sends what you said after the chosen wait (or when you tap
@@ -119,22 +132,27 @@ Model names can change over time: change the variables, not the code.
 | It hears me wrong | Check the "You said" line. In Settings, set "I will speak in" to the language you actually speak. Use the Yes / No buttons if needed. |
 | It stops listening too early or waits too long | Settings → "Wait after I stop talking": Short / Normal / Long. You can also tap the big button when you finish. |
 | "Please log in again" | The login expired (after 24 hours) or the server's `VAANI_SECRET` changed. Log in again with code `1234`; your account comes back. |
+| "Hey Vaani" does nothing | Keep the Vaani page open and in front, and look for the 🎙 on the home screen. Check that Settings → Hands-free is on. Tapping the big button always works. |
 | It says yes to the wrong person | It cannot: naming someone else while Vaani asks "Do you want to send money to this person?" starts a new recipient check. |
 
 ## Tests
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q      # 76 tests
+pip install -r requirements-dev.txt && python -m pytest -q      # 78 tests
 ```
 They cover the 14 acceptance scenarios (sign-up, login, balance from the database, contact search, the Rs 412 transfer, both balances,
 history, insufficient balance, wrong PIN and lockout, ambiguous recipient, cancellation, no double debit, manual fallback),
 language preferences, any-number sign-up, amount parsing in English, Malayalam and Manglish, yes/no understanding,
 English words, names and numbers written in Malayalam script, the Whisper and voice endpoints (with a mocked OpenAI),
-and every step of sign-up and a payment landing on a fresh server copy (as on Vercel), including tampered state and forged logins.
+every step of sign-up and a payment landing on a fresh server copy (as on Vercel), including tampered state and forged logins,
+"thank you" ending a conversation (but never a payment in progress), and the first-time welcome.
+The hands-free sign-up and "Hey Vaani" were also run end to end in Chrome with a simulated microphone.
 
 ## Honest limits
 - `docker compose up --build` was run and checked on Windows 11 with Docker Desktop (page, health check, a full payment, and
   15 users paying at the same time). The live Vercel link was checked with 12 users at a time and through the browser.
   Whisper and the server voice were tested with a mocked OpenAI, not a live key.
+- "Hey Vaani" uses the browser's own speech recognition, so it works only while the Vaani page is open and in front, and
+  only in browsers with speech recognition (Chrome, Edge). It has been tested with a simulated microphone, not yet with many real voices.
 - Malayalam accuracy on real Kerala accents has not been measured. Understanding is rule-based, not a language model, so unusual phrasing can be missed.
 - Malayalam spellings of names and cities are matched from a fixed list. Malayalam wording in prompts should be reviewed by a native speaker.
 - The bank, contacts and accounts are fictional. The OTP is a fixed demo code. SQLite per server copy, with each browser

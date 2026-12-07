@@ -2,7 +2,9 @@
 
 Speak to check your balance, hear recent payments (with status), find a person or shop, and send money, in
 **Malayalam, English or Manglish**. Vaani listens and answers aloud in the one language each user chooses at sign-up.
-**Test money only. No real bank, no real SMS, no biometrics.**
+Pay a **mobile number** and hear the **name registered at the bank** first, as UPI apps show it; pay the people in
+**your own phone contacts**; approve with your **fingerprint or face** (or the PIN).
+**Test money only. No real bank, no real UPI money, no real SMS.**
 
 **Live demo:** https://vaani-say-it-pay-it.vercel.app (open in Chrome, allow the microphone, use any 10-digit number and code `1234`).
 
@@ -68,9 +70,10 @@ On this device the login is remembered for a day, so a returning user goes strai
 To change the language later, open **Settings**, or say "change language to Malayalam".
 
 ## Home screen
-Big talk button · **Your balance** card · **Recent payments** with status (Successful, Failed, Cancelled, Expired) ·
-quick bar: Balance, Recent, Send money, Help · on-screen **Yes / No** and **1 2 3** buttons when Vaani asks a question ·
-"Pay without speaking" · Settings (languages, voice speed, **how long Vaani waits after you stop talking**).
+Big talk button · **Your balance** card · **Recent payments** with status (Successful, Failed, Cancelled, Expired,
+Waiting for the bank) and the UPI reference number · **My contacts** · quick bar: Balance, Recent, Send money, Help ·
+on-screen **Yes / No** and **1 2 3** buttons when Vaani asks a question · "Pay without speaking" · Settings (languages,
+voice speed, **how long Vaani waits after you stop talking**, hands-free, fingerprint or face).
 
 **"Hey Vaani":** after its greeting Vaani listens once; if nobody speaks, it waits quietly for "Hey Vaani" (the home
 screen shows "Say “Hey Vaani” to start", with a 🎙 while it is listening). Say "Hey Vaani" and it answers "Yes, how can I help?",
@@ -84,16 +87,69 @@ the big button). Many ways of saying yes and no are understood, in English, Mala
 
 ## A payment, step by step
 1. You say: "Priya-kku 412 roopa ayakkanam" (or "Send 412 rupees to Ashok Kumar").
-2. Vaani finds the contact in a directory of 1,000 fictional people and shops. Similar names (three Priyas) trigger a
-   question. Unknown contacts are refused. "I found Ashok Kumar in Kochi. The mobile number ends in 2233. Send money to this person?"
+2. Vaani looks in **your phone contacts** first, then in a directory of 1,000 fictional people and shops. Similar names
+   (three Priyas) trigger a question. Unknown names are refused. "I found Ashok Kumar in Kochi. The mobile number ends in 2233.
+   Send money to this person?" A mobile number is looked up on UPI (below).
 3. A **pending** payment is created. No balance changes yet.
-4. Vaani reads the amount and asks for the PIN on a masked keypad. The PIN is never spoken and is stored only as a salted hash.
-   Three wrong tries lock payments for 5 minutes.
-5. The backend re-checks ownership, balance, limits and expiry, then debits and credits atomically with two ledger entries.
-   A repeated request never debits twice. Only then does Vaani announce success and the new balance.
+4. Vaani reads the amount and asks for your **fingerprint or face** (if turned on) or the **PIN** on a masked keypad. The PIN
+   is never spoken and is stored only as a salted hash. Three wrong tries lock payments for 5 minutes.
+5. The backend re-checks ownership, balance, limits and expiry, then asks the **UPI rail** to move the money and records its
+   answer: on success, a debit and a credit in one transaction (two ledger entries) with the **12-digit UPI reference number**.
+   A repeated request never debits twice; a payment the bank has not answered yet is asked about, never sent again.
+   Only then does Vaani announce success, the last four digits of the reference, and the new balance.
 Limits: Rs 5,000 per payment, Rs 10,000 per day. Scam words (KYC, police, OTP, arrest, blocked) stop the flow.
 Amounts can be digits, English words ("twelve hundred") or Malayalam/Manglish words ("ആയിരത്തി അഞ്ഞൂറ്", "aayirathi anjnooru").
 If an amount is unclear, Vaani asks instead of guessing.
+
+## Pay a mobile number: hear the name at the bank first (UPI)
+Say **"Send 500 rupees to 98476 54321"** (any grouping, "+91 98476-54321", or "nine eight four seven …"). Before anything
+is prepared, Vaani asks UPI who owns the number and reads the **bank-registered name**:
+"Number ending 4321 is on UPI as Priya Nair, Kochi. Do you want to send money to Priya Nair?"
+- **Your phone contacts are checked too.** If you saved a number as "Electricity Office" but it belongs to someone else,
+  Vaani says: "Please check. In your phone contacts, number ending 4321 is saved as Electricity Office, but on UPI it is
+  registered to Priya Nair." That is the moment a scam usually slips through.
+- **A new number** is saved as a UPI payee after the lookup, so next time you can say the name.
+- **Typing a number** in My contacts → "Add a contact by hand" shows "✓ On UPI: Priya Nair" before you save.
+- Every successful payment gets a **12-digit UPI reference number** (said: the last four digits; shown in Recent payments).
+
+**Sandbox test numbers** (like a payment gateway's test mode): `6000000001` always succeeds, `6000000002` is declined by
+the receiving bank (nothing moves), `6000000003` is not confirmed at first ("Waiting for the bank"); saying "check payment
+status" settles it, once. The 1,000 directory people and shops have registered names. Any other number has a test account
+with no registered name: Vaani will not pay a number it cannot name, except one you saved in your own contacts.
+
+### How UPI plugs in (`upi.py`)
+The payment engine talks only to a `UPIRail`, with the three questions a UPI app asks NPCI through its bank:
+`resolve(number or UPI ID)` → name at the bank (NPCI ReqValAdd), `pay(order)` → SUCCESS / FAILED / PENDING with the reference
+(ReqPay), `status(id)` → the final answer (ReqChkTxn). A payment is **authorised** (PIN or fingerprint, every check, marked
+"processing"), then **sent** through the rail, then **settled** in the ledger from the rail's answer. If the rail gives no
+clear answer, the payment waits and is asked about later: it is never sent twice.
+
+| `VAANI_UPI_RAIL` | Rail | Status |
+|---|---|---|
+| `sandbox` (default) | `SandboxUPI`: Vaani's own UPI switch for test money, no keys, works offline | Used by the demo; tested |
+| `cashfree` | `CashfreeUPI`: [Cashfree Payouts](https://www.cashfree.com/docs/api-reference/payouts/v2) sandbox: name lookup by phone or UPI ID (`validatePayout`), UPI payout, status with the UTR | Written from Cashfree's documentation and tested against a mocked Cashfree; **not yet run against the live sandbox** (needs your test keys, and Cashfree must turn on UPI payouts and validation for the account, even in the sandbox) |
+| `npci` | `NPCIUPI`: where a sponsor-bank (PSP) integration with NPCI goes | Skeleton: each method names its NPCI API |
+
+There is no public NPCI sandbox: UPI access goes through a sponsor bank or a payment company. Plugging one in is one
+subclass of `UPIRail` (three methods); the conversation, the page and the ledger do not change. With real money, the payer
+also types their **UPI PIN** in NPCI's own secure screen; Vaani's voice confirmation and fingerprint stay as the app's own
+check before it. If a rail cannot start (for example, missing keys), Vaani falls back to the sandbox and the home screen says
+which one is in use ("Payments: Vaani UPI sandbox").
+
+## Your phone contacts
+**My contacts** on the home screen: on an **Android phone in Chrome**, "Add from phone contacts" opens the phone's own
+contact picker. You choose who; Vaani keeps only the name and one mobile number (up to 50); a website can never read the
+whole address book. Other browsers (iPhone, laptops) show "Add a contact by hand". When you name someone, Vaani looks in your
+contacts first, in English or Malayalam script ("അമ്മ" finds "Amma", "Priya-kku" finds "Priya Chechi"). Saying "add contact"
+points to the button. "Forget my phone contacts" removes them (payment history stays).
+
+## Fingerprint or face
+Right after you make your PIN, on a phone or laptop with a fingerprint, face or Windows Hello lock, Vaani asks whether to
+use it ("yes" by voice or a tap). From then on, a payment asks the phone to check your fingerprint or face; the phone signs a
+one-time challenge for that one payment (a passkey, WebAuthn), and the server checks the signature, the website, the
+challenge and a counter that catches copied keys. **Vaani never sees a fingerprint or a face.** If the check fails or is
+cancelled, the PIN keypad opens. Settings → "Fingerprint or face" turns it on or off. It needs an `https://` link or
+`http://localhost` (browsers refuse passkeys on `127.0.0.1`).
 
 ## Speech: Whisper or browser
 | | With `OPENAI_API_KEY` | Without a key |
@@ -112,6 +168,9 @@ Voice recordings are sent to OpenAI only when a key is set, and Vaani does not s
 | `VAANI_ALLOW_RESET` | `1` allows `POST /api/reset`, which wipes all data (tests use it) | `0` |
 | `VAANI_DB` | Database file | `/data/vaani.db` in Docker, `/tmp/vaani.db` on Vercel, `vaani.db` otherwise |
 | `VAANI_SECRET` | Signs logins and the state each browser carries. Set the same long random value on every server copy (Vercel) | a new random value at each start (fine for Docker) |
+| `VAANI_UPI_RAIL` | Which UPI rail moves the test money: `sandbox` or `cashfree` | `sandbox` |
+| `CASHFREE_CLIENT_ID` / `CASHFREE_CLIENT_SECRET` | Cashfree Payouts **test** keys, for `VAANI_UPI_RAIL=cashfree` | empty |
+| `CASHFREE_BASE_URL` | Cashfree Payouts host | `https://sandbox.cashfree.com/payout` |
 Model names can change over time: change the variables, not the code.
 
 ## Deploy your own copy
@@ -134,10 +193,13 @@ Model names can change over time: change the variables, not the code.
 | "Please log in again" | The login expired (after 24 hours) or the server's `VAANI_SECRET` changed. Log in again with code `1234`; your account comes back. |
 | "Hey Vaani" does nothing | Keep the Vaani page open and in front, and look for the 🎙 on the home screen. Check that Settings → Hands-free is on. Tapping the big button always works. |
 | It says yes to the wrong person | It cannot: naming someone else while Vaani asks "Do you want to send money to this person?" starts a new recipient check. |
+| No "Add from phone contacts" button | The phone's contact picker exists only in Chrome on Android. Elsewhere, use "Add a contact by hand". |
+| Vaani never offers fingerprint or face | The device has no fingerprint, face or Windows Hello lock set up, or the page is open on `http://127.0.0.1`: use `http://localhost:8000` or an `https://` link. |
+| "Payments: Vaani UPI sandbox" although `VAANI_UPI_RAIL=cashfree` | The Cashfree keys are missing, so Vaani fell back to the sandbox. Set `CASHFREE_CLIENT_ID` and `CASHFREE_CLIENT_SECRET`, then run `python upi.py check success@upi`. |
 
 ## Tests
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q      # 78 tests
+pip install -r requirements-dev.txt && python -m pytest -q      # 95 tests
 ```
 They cover the 14 acceptance scenarios (sign-up, login, balance from the database, contact search, the Rs 412 transfer, both balances,
 history, insufficient balance, wrong PIN and lockout, ambiguous recipient, cancellation, no double debit, manual fallback),
@@ -145,7 +207,12 @@ language preferences, any-number sign-up, amount parsing in English, Malayalam a
 English words, names and numbers written in Malayalam script, the Whisper and voice endpoints (with a mocked OpenAI),
 every step of sign-up and a payment landing on a fresh server copy (as on Vercel), including tampered state and forged logins,
 "thank you" ending a conversation (but never a payment in progress), and the first-time welcome.
-The hands-free sign-up and "Hey Vaani" were also run end to end in Chrome with a simulated microphone.
+Phone contacts (found first, in both scripts, private to their owner, forgotten on request), fingerprint approval with a
+software passkey that signs like a phone (and every forged, replayed or copied signature refused), and UPI: paying a spoken
+number after hearing the name at the bank, the warning when a saved name differs, declined and late bank answers (never paid
+twice), any rail plugged in by subclassing, the Cashfree adapter against a mocked Cashfree, and older databases upgraded in place.
+The hands-free sign-up, "Hey Vaani", phone contacts (with a simulated contact picker), fingerprint approval (with a
+simulated authenticator) and the UPI flows were also run end to end in Chrome with a simulated microphone.
 
 ## Honest limits
 - `docker compose up --build` was run and checked on Windows 11 with Docker Desktop (page, health check, a full payment, and
@@ -157,8 +224,13 @@ The hands-free sign-up and "Hey Vaani" were also run end to end in Chrome with a
 - Malayalam spellings of names and cities are matched from a fixed list. Malayalam wording in prompts should be reviewed by a native speaker.
 - The bank, contacts and accounts are fictional. The OTP is a fixed demo code. SQLite per server copy, with each browser
   carrying its own signed state: fine for a demo, not production security (that needs a shared database).
-- Not built: real UPI, biometrics, real SMS or emergency calls, Supabase, a language model.
+- UPI is a sandbox: the names it returns are the fictional directory's, and reference numbers are generated. The Cashfree
+  adapter has not been run against Cashfree's live sandbox yet. Real money needs a sponsor bank (no public NPCI sandbox exists).
+- The phone contact picker works only in Chrome on Android. Fingerprint or face was tested with a simulated authenticator
+  in the browser and in the tests, not yet on many real phones.
+- Not built: real UPI money, real SMS or emergency calls, Supabase, a language model.
 
 ## Files
-`app.py` backend, conversation, ledger, Whisper and voice endpoints · `static/index.html` interface · `test_flow.py` tests ·
+`app.py` backend, conversation, ledger, passkeys, Whisper and voice endpoints · `upi.py` UPI rails (sandbox, Cashfree,
+NPCI skeleton) · `static/index.html` interface · `test_flow.py` tests ·
 `Dockerfile`, `docker-compose.yml`, `.env.example`, `.dockerignore` · `requirements.txt`, `requirements-dev.txt` · `.vercelignore`

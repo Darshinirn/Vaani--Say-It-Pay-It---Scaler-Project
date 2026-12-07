@@ -1,0 +1,260 @@
+"""UPI rails for Vaani: one small interface, any provider behind it.
+
+Vaani's payment engine (app.py) never talks to a bank. It asks a UPIRail the same three questions a UPI app asks
+NPCI through its sponsor bank:
+
+    resolve(handle)   who is this?          mobile number or UPI ID -> the payee's bank-registered name   (NPCI ReqValAdd)
+    pay(order)        move the money        SUCCESS / FAILED / PENDING, with the 12-digit UPI reference    (NPCI ReqPay)
+    status(txn_id)    what happened?        for PENDING answers and lost connections                       (NPCI ReqChkTxn)
+
+Rails in this file (choose with VAANI_UPI_RAIL):
+    sandbox    SandboxUPI    the default. Vaani's own UPI switch for test money: no keys, works offline.
+    cashfree   CashfreeUPI   Cashfree Payouts sandbox (or production, with production keys): real HTTP calls.
+    npci       NPCIUPI       where a sponsor-bank (PSP) integration with NPCI goes. Not available to a prototype.
+
+Plugging in a real rail is one subclass: app.py, the voice flow and the page do not change.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import time
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+SUCCESS, FAILED, PENDING = "SUCCESS", "FAILED", "PENDING"
+MOBILE = re.compile(r"[6-9]\d{9}")
+VPA = re.compile(r"[a-z0-9][a-z0-9._-]{1,255}@[a-z][a-z0-9]{1,63}")
+
+
+def is_mobile(x: str) -> bool: return bool(MOBILE.fullmatch(x or ""))
+def is_vpa(x: str) -> bool: return bool(VPA.fullmatch((x or "").strip().lower()))
+
+
+@dataclass(frozen=True)
+class Payee:
+    handle: str            # what was looked up: a mobile number or a UPI ID
+    vpa: str               # the UPI ID the money goes to
+    name: str              # the name registered at the payee's bank; "" when the rail cannot tell (sandbox only)
+    bank: str = ""
+    ref: str = ""          # a rail's own token from the lookup, if it needs one to pay (kept opaque)
+
+
+@dataclass(frozen=True)
+class PayOrder:
+    txn_id: str            # Vaani's id for this payment. The same id on every retry, so a rail never pays twice.
+    payer: str             # the payer's UPI ID
+    payee: Payee
+    amount: int            # whole rupees
+    note: str = "Vaani"
+
+
+@dataclass(frozen=True)
+class PayResult:
+    status: str            # SUCCESS, FAILED, or PENDING (no final answer yet: never pay again, ask status())
+    rrn: str = ""          # the 12-digit UPI reference number (RRN / UTR) once the money has moved
+    code: str = ""         # NPCI-style response code: 00 success, U30 declined, ...
+    reason: str = ""
+
+
+class UPIError(Exception):
+    """The rail could not be reached or gave an answer Vaani cannot read. The caller decides what is safe."""
+
+
+class UPIRail(ABC):
+    """What Vaani needs from UPI. Subclass it to plug in a provider."""
+    key = "abstract"       # the VAANI_UPI_RAIL value
+    label = "UPI"          # shown and said to users
+    test_money = True      # False only for a rail that moves real money
+
+    @abstractmethod
+    def resolve(self, handle: str) -> Optional[Payee]:
+        """A 10-digit mobile number (UPI number) or a UPI ID -> the payee, or None if it is not on UPI. Raises UPIError."""
+
+    @abstractmethod
+    def pay(self, order: PayOrder) -> PayResult:
+        """Move the money. Must be idempotent on order.txn_id. Raises UPIError when the outcome is unknown."""
+
+    @abstractmethod
+    def status(self, txn_id: str) -> PayResult:
+        """The final (or still PENDING) result of an earlier pay(). Raises UPIError."""
+
+    def describe(self) -> dict: return {"rail": self.key, "label": self.label, "test_money": self.test_money}
+
+
+def rrn_for(txn_id: str) -> str:
+    """A 12-digit UPI reference number: the year's last digit, then 11 digits fixed by the payment id, so every
+    server copy (and every status check) gives the same number for the same payment."""
+    return f"{time.gmtime().tm_year % 10}{int(hashlib.sha256(txn_id.encode()).hexdigest()[:16], 16) % 10**11:011d}"
+
+
+class SandboxUPI(UPIRail):
+    """Vaani's built-in UPI switch for test money.
+
+    Every Indian mobile number has a test UPI account, <mobile>@vaani. The bank-registered name is known only for the
+    people and shops in Vaani's demo directory (passed in as `registry`) and for these test payees, which behave like
+    a payment gateway's test mode:
+        6000000001  Test Payee Success   always succeeds
+        6000000002  Test Payee Declined  the receiving bank declines (U30)
+        6000000003  Test Payee Pending   no answer at first (PENDING); settles as a success on the status check
+    The money itself moves in Vaani's ledger (app.py records every SUCCESS), so the sandbox keeps no state of its own.
+    """
+    key, label = "sandbox", "Vaani UPI sandbox"
+    HANDLE, BANK = "vaani", "Vaani Sandbox Bank"
+    TEST = {"6000000001": ("Test Payee Success", SUCCESS), "6000000002": ("Test Payee Declined", FAILED),
+            "6000000003": ("Test Payee Pending", PENDING)}
+
+    def __init__(self, registry: Callable[[str], Optional[str]] = lambda mobile: None):
+        self.registry = registry
+
+    def _mobile(self, handle: str) -> str:
+        h = (handle or "").strip().lower()
+        if h.endswith("@" + self.HANDLE): h = h[: -len(self.HANDLE) - 1]
+        return h if is_mobile(h) else ""
+
+    def resolve(self, handle):
+        m = self._mobile(handle)
+        if not m: return None                       # another bank's UPI ID: not reachable from the sandbox
+        name = self.TEST[m][0] if m in self.TEST else (self.registry(m) or "")
+        return Payee(handle, f"{m}@{self.HANDLE}", name, self.BANK)
+
+    def pay(self, order):
+        m = self._mobile(order.payee.vpa)
+        if not m: return PayResult(FAILED, code="ZH", reason="invalid UPI ID")
+        outcome = self.TEST.get(m, ("", SUCCESS))[1]
+        if outcome == FAILED: return PayResult(FAILED, code="U30", reason="the receiving bank declined it")
+        if outcome == PENDING: return PayResult(PENDING, code="RB", reason="the bank has not confirmed yet")
+        return PayResult(SUCCESS, rrn_for(order.txn_id), "00")
+
+    def status(self, txn_id):
+        return PayResult(SUCCESS, rrn_for(txn_id), "00")   # a pending sandbox payment settles on the first check
+
+
+class NPCIUPI(UPIRail):
+    """Where a real UPI integration goes, once a sponsor bank (PSP) connects Vaani to NPCI's UPI switch.
+
+    Each method is one NPCI UPI API, carried by the bank's SDK or API gateway. Two things change for real money:
+      * the payer approves with their UPI PIN, typed into NPCI's Common Library on the phone (never into Vaani);
+        Vaani's voice confirmation and fingerprint stay as the app's own check before that;
+      * results arrive asynchronously (callbacks), so pay() usually returns PENDING and status() settles it,
+        which the payment engine already handles.
+    """
+    key, label, test_money = "npci", "UPI", False
+
+    def __init__(self, psp_client=None):
+        self.psp = psp_client       # the sponsor bank's client: signing keys, device binding, callbacks
+
+    def resolve(self, handle):      # ReqValAdd (validate address) or the UPI Number mapper -> RespValAdd: maskName, IFSC
+        raise NotImplementedError("needs a sponsor bank (PSP) connection to NPCI")
+
+    def pay(self, order):           # ReqPay (type PAY) -> RespPay: result, errCode, custRef (the RRN)
+        raise NotImplementedError("needs a sponsor bank (PSP) connection to NPCI")
+
+    def status(self, txn_id):       # ReqChkTxn -> RespChkTxn
+        raise NotImplementedError("needs a sponsor bank (PSP) connection to NPCI")
+
+
+class CashfreeUPI(UPIRail):
+    """Cashfree Payouts V2: a real UPI provider with a free sandbox (https://www.cashfree.com/docs/api-reference/payouts/v2).
+
+        resolve  POST /validatePayout {transfer_id, phone | vpa}  -> account_status VALID/INVALID, name_at_bank, vpa
+        pay      POST /transfers {transfer_id, transfer_amount, transfer_mode: upi, beneficiary_details}
+        status   GET  /transfers?transfer_id=...                  -> status, transfer_utr (the UPI reference)
+
+    Sandbox test payees: success@upi (name JOHN SNOW) and failure@upi; every other payee fails in the sandbox.
+    Before the first call works, Cashfree has to turn on UPI payouts and validation for your account (their Support
+    Form), in the sandbox too. Set VAANI_UPI_RAIL=cashfree, CASHFREE_CLIENT_ID and CASHFREE_CLIENT_SECRET (test keys
+    from the Payouts dashboard); CASHFREE_BASE_URL only for production. Written from Cashfree's documentation:
+    check it once with your own sandbox keys (python upi.py check success@upi).
+    """
+    key, label = "cashfree", "Cashfree UPI sandbox"
+    SANDBOX = "https://sandbox.cashfree.com/payout"
+    PAID = {"SUCCESS"}
+    NOT_PAID = {"FAILED", "REJECTED", "REVERSED", "MANUALLY_REJECTED"}      # anything else (RECEIVED, QUEUED, PENDING...) is not final
+
+    def __init__(self, client_id: str, client_secret: str, base_url: str = SANDBOX, http=None, timeout: float = 15):
+        import httpx
+        self.base = base_url.rstrip("/")
+        self.test_money = "sandbox" in self.base
+        if not self.test_money: self.label = "Cashfree UPI"
+        self.http = http or httpx.Client(timeout=timeout)
+        self.headers = {"x-client-id": client_id, "x-client-secret": client_secret, "x-api-version": "2024-01-01",
+                        "Content-Type": "application/json"}
+
+    @classmethod
+    def from_env(cls, env=os.environ) -> "CashfreeUPI":
+        cid, secret = (env.get("CASHFREE_CLIENT_ID") or "").strip(), (env.get("CASHFREE_CLIENT_SECRET") or "").strip()
+        if not cid or not secret: raise UPIError("CASHFREE_CLIENT_ID and CASHFREE_CLIENT_SECRET are not set")
+        return cls(cid, secret, (env.get("CASHFREE_BASE_URL") or cls.SANDBOX).strip())
+
+    @staticmethod
+    def transfer_id(txn_id: str) -> str:    # Cashfree allows letters, digits and _ , at most 40 characters
+        return "VAANI_" + re.sub(r"[^A-Za-z0-9_]", "", txn_id)[:34]
+
+    def _call(self, method: str, path: str, **kw):
+        try:
+            r = self.http.request(method, self.base + path, headers=self.headers, **kw)
+        except Exception as e:                                              # noqa: BLE001 - timeouts, DNS, TLS: outcome unknown
+            raise UPIError(f"Cashfree could not be reached: {e}") from e
+        try: body = r.json()
+        except ValueError: body = {}
+        if r.status_code in (401, 403) or r.status_code == 429 or r.status_code >= 500:
+            raise UPIError(f"Cashfree answered {r.status_code}: {body.get('message', '')}".strip())
+        return r.status_code, body if isinstance(body, dict) else {}
+
+    def _result(self, b: dict) -> PayResult:
+        st, why = str(b.get("status") or "").upper(), b.get("status_description") or b.get("status_code") or ""
+        if st in self.PAID: return PayResult(SUCCESS, str(b.get("transfer_utr") or ""), "00", why)
+        if st in self.NOT_PAID: return PayResult(FAILED, "", str(b.get("status_code") or st), why)
+        return PayResult(PENDING, "", str(b.get("status_code") or st), why)
+
+    def resolve(self, handle):
+        h = (handle or "").strip().lower()
+        field = "phone" if is_mobile(h) else "vpa" if is_vpa(h) else ""
+        if not field: return None
+        tid = "VAANI_V_" + hashlib.sha256(f"{h}:{time.time_ns()}".encode()).hexdigest()[:30]   # one per lookup
+        code, b = self._call("POST", "/validatePayout", json={"transfer_id": tid, field: h})
+        if code == 422: raise UPIError("UPI validation is not turned on for this Cashfree account yet")
+        if code != 200 or b.get("account_status") != "VALID": return None
+        return Payee(handle, str(b.get("vpa") or (h if field == "vpa" else "")), str(b.get("name_at_bank") or "").strip())
+
+    def pay(self, order):
+        p = order.payee
+        if not p.vpa: return PayResult(FAILED, code="VPA_MISSING", reason="no UPI ID for this payee")
+        name = re.sub(r"[^A-Za-z ]", "", p.name).strip()[:100] or "Vaani Payee"   # Cashfree accepts letters and spaces
+        code, b = self._call("POST", "/transfers", json={
+            "transfer_id": self.transfer_id(order.txn_id), "transfer_amount": float(order.amount), "transfer_mode": "upi",
+            "beneficiary_details": {"beneficiary_name": name, "beneficiary_instrument_details": {"vpa": p.vpa}}})
+        if code == 409: return self.status(order.txn_id)        # this transfer was sent before: ask, never pay twice
+        if code in (200, 201, 202): return self._result(b)
+        return PayResult(FAILED, code=str(b.get("code") or code), reason=str(b.get("message") or "Cashfree did not accept the transfer"))
+
+    def status(self, txn_id):
+        code, b = self._call("GET", "/transfers", params={"transfer_id": self.transfer_id(txn_id)})
+        if code == 404: return PayResult(FAILED, code="NOT_FOUND", reason="Cashfree never received this transfer")
+        if code != 200: raise UPIError(f"Cashfree answered {code}")
+        return self._result(b)
+
+
+RAILS = {SandboxUPI.key: SandboxUPI, NPCIUPI.key: NPCIUPI, CashfreeUPI.key: CashfreeUPI}
+
+
+def make_rail(registry: Callable[[str], Optional[str]] = lambda m: None, env=os.environ) -> UPIRail:
+    """The rail named by VAANI_UPI_RAIL (default: the sandbox). A rail that cannot start falls back to the sandbox,
+    and says so in its label, so a missing key never takes the app down."""
+    key = (env.get("VAANI_UPI_RAIL") or "sandbox").strip().lower()
+    try:
+        if key == "cashfree": return CashfreeUPI.from_env(env)
+        if key in RAILS and key != "sandbox": return RAILS[key]()
+    except Exception as e:                                   # noqa: BLE001 - any start-up problem means: use the sandbox
+        print(f"[vaani] UPI rail '{key}' could not start ({e}); using the sandbox")
+    return SandboxUPI(registry)
+
+
+if __name__ == "__main__":      # python upi.py check success@upi : one lookup with the rail your environment selects
+    import sys
+    rail = make_rail()
+    handle = sys.argv[2] if len(sys.argv) > 2 else "success@upi"
+    print(rail.describe(), "->", rail.resolve(handle))

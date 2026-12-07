@@ -2,17 +2,19 @@
 
 Speech is recognised by OpenAI Whisper when OPENAI_API_KEY is set (server side only), otherwise by the browser.
 Understanding is rule-based in both cases (no LLM). Every financial change goes through
-prepare_transfer -> confirm_transfer (PIN, revalidation, atomic double-entry, idempotent).
+prepare_transfer -> confirm_transfer (PIN or fingerprint, revalidation, UPI rail, atomic double-entry, idempotent).
+Money moves through a UPI rail (upi.py): Vaani's own UPI sandbox by default, Cashfree's sandbox with keys, a bank later.
 Tables mirror the planned Supabase schema; this prototype runs on SQLite.
 """
 import asyncio, base64, difflib, hashlib, hmac, json, os, random, re, secrets, sqlite3, time, uuid, zlib
 from contextlib import closing
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+import upi
 
 BASE = Path(__file__).parent
 # Vercel only allows writing to /tmp (and each Vercel instance has its own copy, so demo data can reset there).
@@ -31,15 +33,17 @@ create table if not exists accounts(id text primary key, kind text, owner_mobile
 create table if not exists profiles(id text primary key, mobile text unique, name text, lang text, pin_salt blob, pin_hash blob,
   pin_fails integer default 0, locked_until real default 0, primary_account text references accounts(id),
   emerg_name text, emerg_mobile text, created real, speak text default 'mixed', rate real default 1.0);
-create table if not exists contacts(id integer primary key, name text, category text, city text, mobile text unique,
-  account_id text references accounts(id), active integer default 1);
+create table if not exists contacts(id integer primary key, name text, category text, city text, mobile text,
+  account_id text references accounts(id), active integer default 1, owner text);
+create index if not exists ix_contact_owner on contacts(owner);
+create table if not exists passkeys(cred_id text primary key, mobile text, pubkey text, alg integer, sign_count integer default 0, created real);
 create table if not exists beneficiaries(profile_id text references profiles(id), contact_id integer references contacts(id),
   verified_at real, primary key(profile_id, contact_id));
 create table if not exists pending_transfers(id text primary key, profile_id text references profiles(id), from_account text references accounts(id),
   contact_id integer references contacts(id), to_account text references accounts(id), amount integer check(amount>0),
   status text, idem_key text unique, expires_at real, created real);
 create table if not exists transfers(id text primary key, pending_id text unique references pending_transfers(id),
-  from_account text, to_account text, amount integer, status text, created real);
+  from_account text, to_account text, amount integer, status text, created real, rrn text);
 create table if not exists ledger_entries(id integer primary key autoincrement, transfer_id text references transfers(id), account_id text, delta integer);
 create table if not exists audit_logs(id integer primary key autoincrement, ts real, profile_id text, event text, detail text);
 create index if not exists ix_contact_name on contacts(name); create index if not exists ix_ledger on ledger_entries(transfer_id);
@@ -82,7 +86,7 @@ def seed(c):
     rows = rows[:1000]
     for i, (n, cat, ci, m) in enumerate(rows, 1):
         c.execute("insert into accounts values(?,?,?,?,?,?,?,1)", (f"c{i}", "receiving", None, n, "Receiving", f"7{i:011d}", rng.randint(500, 20000)))
-        c.execute("insert into contacts values(?,?,?,?,?,?,1)", (i, n, cat, ci, m, f"c{i}"))
+        c.execute("insert into contacts(id,name,category,city,mobile,account_id,active) values(?,?,?,?,?,?,1)", (i, n, cat, ci, m, f"c{i}"))
 
 ACCT_LABELS = ["Savings", "Salary", "Pension", "Current", "Joint", "Student"]
 def ensure_accounts(mobile):
@@ -101,24 +105,60 @@ def ensure_accounts(mobile):
             c.execute("commit")
         except sqlite3.IntegrityError: c.execute("rollback")          # a parallel request created them first
 
-CONTACTS, CBY = [], {}                             # contacts, and the same by id
+CONTACTS, CBY, MINE, DIR_MOB = [], {}, {}, {}      # the demo directory, every contact by id, each user's own contacts, directory by mobile
+UPI_CAT = "UPI payee"                              # a number looked up on UPI and paid; saved with the user's contacts
+def contact(r):
+    d = dict(r); d["mine"] = bool(d.get("owner")); d["tok"] = re.findall(r"[a-z]+", d["name"].lower())
+    d["ctok"] = [d["city"].lower()] if d["city"] else []; d["keys"] = [pkey(w) for w in words_of(d["name"])]
+    return d
 def load_contacts():
-    CONTACTS.clear(); CBY.clear()
+    CONTACTS.clear(); CBY.clear(); MINE.clear(); DIR_MOB.clear()
     with closing(db()) as c:
-        for r in c.execute("select * from contacts where active=1"):
-            d = dict(r); d["tok"] = re.findall(r"[a-z]+", d["name"].lower()); d["ctok"] = [d["city"].lower()]; CONTACTS.append(d); CBY[d["id"]] = d
+        for r in c.execute("select * from contacts where active=1 or owner is not null"):
+            d = contact(r); CBY[d["id"]] = d
+            if d["active"]: (MINE.setdefault(d["owner"], []) if d["mine"] else CONTACTS).append(d)
+            if d["active"] and not d["mine"]: DIR_MOB[d["mobile"]] = d
+def load_mine(owner):
+    with closing(db()) as c: rows = [contact(r) for r in c.execute("select * from contacts where owner=? order by name", (owner,))]
+    for d in rows: CBY[d["id"]] = d
+    MINE[owner] = [d for d in rows if d["active"]]
+MAX_MINE = 50                                      # phone contacts per user: they travel with each request on hosts like Vercel
+def phone10(t):   # "+91 98470 12345", "098470 12345" -> "9847012345"; "" if it is not an Indian mobile number
+    d = re.sub(r"\D", "", t or "")
+    d = d[2:] if len(d) == 12 and d.startswith("91") else d[1:] if len(d) == 11 and d.startswith("0") else d
+    return d if re.fullmatch(r"[6-9]\d{9}", d) else ""
+def mine_id(owner, mob): return 10**12 + int(hashlib.sha256(f"{owner}:{mob}".encode()).hexdigest()[:12], 16) % 10**12   # same id on every server copy
+def upsert_contact(c, owner, cid, name, mob, active=1, category="Phone contact"):
+    """One of the user's phone contacts, with a receiving account (test money) so it can be paid like any other contact."""
+    c.execute("""insert into accounts(id,kind,owner_mobile,holder,label,acct_no,balance,active) values(?,?,?,?,?,?,?,1)
+                 on conflict(id) do update set holder=excluded.holder""", (f"m{cid}", "receiving", None, name, "Receiving", f"8{cid}", 0))
+    c.execute("""insert into contacts(id,name,category,city,mobile,account_id,active,owner) values(?,?,?,?,?,?,?,?)
+                 on conflict(id) do update set name=excluded.name, mobile=excluded.mobile, active=excluded.active, category=excluded.category""",
+              (cid, name, category, "", mob, f"m{cid}", active, owner))
+def migrate(c):   # databases made before phone contacts: the same contacts table, with an owner and no unique mobile number
+    cols = [r[1] for r in c.execute("pragma table_info(contacts)")]
+    if cols and "owner" not in cols:
+        c.execute("pragma foreign_keys=off")
+        c.executescript("""begin;
+          create table contacts_new(id integer primary key, name text, category text, city text, mobile text,
+            account_id text references accounts(id), active integer default 1, owner text);
+          insert into contacts_new(id,name,category,city,mobile,account_id,active) select id,name,category,city,mobile,account_id,active from contacts;
+          drop table contacts; alter table contacts_new rename to contacts; commit;""")
+        c.execute("pragma foreign_keys=on")
+    tcols = [r[1] for r in c.execute("pragma table_info(transfers)")]
+    if tcols and "rrn" not in tcols: c.execute("alter table transfers add column rrn text")   # databases made before UPI references
 def init(reset=False):
     if reset:
         for f in (DB, DB + "-wal", DB + "-shm"):
             if os.path.exists(f): os.remove(f)
     with closing(db()) as c:
         c.execute("pragma journal_mode=wal")                  # reads and writes from parallel requests do not block each other
+        migrate(c)
         c.executescript(SCHEMA)
         if not c.execute("select 1 from accounts").fetchone():    # one transaction: ~2,000 rows in well under a second
             c.execute("begin"); seed(c); c.execute("commit")
     load_contacts()
-init()
-S = {}                                             # dialog sessions (also carried in each user's state, below)
+S = {}                                           # dialog sessions (also carried in each user's state, below)
 
 # ---------- logins and user state that any server copy can pick up ----------
 # Hosts like Vercel run several copies of this server, each with its own memory and its own /tmp database. So a login
@@ -137,7 +177,7 @@ def token_mobile(tok):
 P_COLS = ["id", "mobile", "name", "lang", "pin_salt", "pin_hash", "pin_fails", "locked_until", "primary_account", "emerg_name",
           "emerg_mobile", "created", "speak", "rate"]
 PEND_COLS = ["id", "profile_id", "from_account", "contact_id", "to_account", "amount", "status", "idem_key", "expires_at", "created"]
-TR_COLS = ["id", "pending_id", "from_account", "to_account", "amount", "status", "created"]
+TR_COLS = ["id", "pending_id", "from_account", "to_account", "amount", "status", "created", "rrn"]
 SESS_KEYS = ["state", "lang", "fails", "menu", "amt", "pend", "last"]
 def pin_mask(salt, data):   # the browser's copy holds the PIN hash masked with the server secret, so it cannot be guessed offline
     key = hmac.new(SECRET, b"pin" + salt, hashlib.sha256).digest()
@@ -155,9 +195,11 @@ def snapshot(mobile):
         pend = [[r[k] for k in PEND_COLS] for r in c.execute("select * from pending_transfers where profile_id=? order by created desc limit 10", (pid,))]
         ids = [r[0] for r in pend]
         tr = [[r[k] for k in TR_COLS] for r in c.execute(f"select * from transfers where pending_id in ({','.join('?' * len(ids))}) order by created", ids)] if ids else []
+        mine = [[r["id"], r["name"], r["mobile"], r["active"], r["category"]] for r in c.execute("select * from contacts where owner=? order by id", (mobile,))]
+        keys = [[r["cred_id"], r["pubkey"], r["alg"], r["sign_count"]] for r in c.execute("select * from passkeys where mobile=? order by cred_id", (mobile,))]
     s = S.get(pid)
     sess = s and [s[k] for k in SESS_KEYS] + [s["contact"]["id"] if s["contact"] else None, [x["id"] for x in s["cands"]], [x["id"] for x in s["pool"]]]
-    body = {"m": mobile, "pid": pid, "p": prof, "a": acc, "pt": pend, "t": tr, "s": sess}
+    body = {"m": mobile, "pid": pid, "p": prof, "a": acc, "pt": pend, "t": tr, "s": sess, "c": mine, "k": keys}
     body["h"] = hashlib.sha256(json.dumps(body, separators=(",", ":"), sort_keys=True).encode()).hexdigest()[:20]
     return body
 
@@ -225,9 +267,14 @@ def _import_state(token):
             if old: wipe_profile(c, old["id"])
             ins(c, "profiles", P_COLS, prof)
         for aid, bal in st["a"]: c.execute("update accounts set balance=? where id=? and owner_mobile=?", (bal, aid, mobile))
+        carried = [r[0] for r in st.get("c", [])]          # the browser's list of phone contacts is the truth (before payments refer to them)
+        for row in st.get("c", []): upsert_contact(c, mobile, *row[:4], *(row[4:5] or ["Phone contact"]))
+        c.execute(f"update contacts set active=0, mobile='' where owner=? and id not in ({','.join('?' * len(carried))})", [mobile] + carried)
+        c.execute("delete from passkeys where mobile=?", (mobile,))
+        for cred, pk, alg, cnt in st.get("k", []): c.execute("insert or replace into passkeys values(?,?,?,?,?,?)", (cred, mobile, pk, alg, cnt, now()))
         for r in st["pt"]: ins(c, "pending_transfers", PEND_COLS, r)
         for r in st["t"]:                           # each payment keeps its two ledger entries
-            ins(c, "transfers", TR_COLS, r)
+            ins(c, "transfers", TR_COLS, (list(r) + [None] * len(TR_COLS))[:len(TR_COLS)])   # older copies carry no UPI reference
             c.execute("insert into ledger_entries(transfer_id,account_id,delta) values(?,?,?),(?,?,?)", (r[0], r[2], -r[4], r[0], r[3], r[4]))
         c.execute("insert or replace into user_state values(?,?,?)", (mobile, pid, ver))
         c.execute("commit")
@@ -237,6 +284,7 @@ def _import_state(token):
         if isinstance(e, sqlite3.OperationalError): raise   # busy: retry_locked tries again
         return
     finally: c.close()
+    load_mine(mobile)
     s = st.get("s")
     if not s: S.pop(pid, None); return
     d = dict(zip(SESS_KEYS, s[:len(SESS_KEYS)]))
@@ -259,16 +307,39 @@ M = {
  "askpayee": ("Who should I send it to?", "ആർക്കാണ് അയക്കേണ്ടത്?"),
  "askamt": ("How much should I send to {n}?", "{n}-ന് എത്ര രൂപ അയക്കണം?"),
  "notfound": ("That contact is not available in the demo directory. Nothing was prepared.", "ആ കോൺടാക്റ്റ് ഡെമോ ഡയറക്ടറിയിൽ ലഭ്യമല്ല. ഒന്നും തയ്യാറാക്കിയില്ല."),
+ "found_mine": ("I found {n} in your phone contacts. The mobile number ends in {l}. Do you want to send money to this person? Say yes or no.", "നിങ്ങളുടെ ഫോൺ കോൺടാക്റ്റുകളിൽ {n} ഉണ്ട്. മൊബൈൽ നമ്പർ {l}-ൽ അവസാനിക്കുന്നു. ഈ ആൾക്ക് പണം അയക്കണോ? അതെ അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ."),
+ "notfound_mine": ("I could not find that name in your phone contacts or in the demo directory. Nothing was prepared.", "ആ പേര് നിങ്ങളുടെ ഫോൺ കോൺടാക്റ്റുകളിലോ ഡെമോ ഡയറക്ടറിയിലോ ഇല്ല. ഒന്നും തയ്യാറാക്കിയില്ല."),
+ "addc": ("To add people from your phone, tap Add from phone contacts on the screen. You choose who to add.", "ഫോണിലെ ആളുകളെ ചേർക്കാൻ സ്ക്രീനിലെ 'ഫോൺ കോൺടാക്റ്റുകളിൽ നിന്ന് ചേർക്കൂ' എന്ന ബട്ടൺ തൊടൂ. ആരെ ചേർക്കണമെന്ന് നിങ്ങൾ തീരുമാനിക്കാം."),
  "found": ("I found {n} in {c}. The registered mobile number ends in {l}. Do you want to send money to this person? Say yes or no.", "{c}-ലെ {n} കണ്ടു. രജിസ്റ്റർ ചെയ്ത മൊബൈൽ നമ്പർ {l}-ൽ അവസാനിക്കുന്നു. ഈ ആൾക്ക് പണം അയക്കണോ? അതെ അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ."),
  "pick": ("I found {o}. Say one, two or three.", "{o} കണ്ടു. ഒന്ന്, രണ്ട് അല്ലെങ്കിൽ മൂന്ന് എന്ന് പറയൂ."),
  "narrow": ("I found {k} contacts with that name. Please say the full name, the city or the last four digits of the mobile number.", "ആ പേരിൽ {k} കോൺടാക്റ്റുകൾ ഉണ്ട്. മുഴുവൻ പേരോ നഗരമോ മൊബൈലിന്റെ അവസാന നാല് അക്കങ്ങളോ പറയൂ."),
  "contacts": ("I found {o}.", "{o} കണ്ടു."),
  "confirm_pay": ("You are sending {a} rupees from your {acct} account to {n}. Please enter your four-digit PIN on the keypad to authorise this simulated payment.", "നിങ്ങളുടെ {acct} അക്കൗണ്ടിൽ നിന്ന് {n}-ന് {a} രൂപ അയക്കുന്നു. ഈ ഡെമോ പേയ്മെന്റ് അംഗീകരിക്കാൻ കീപാഡിൽ നാലക്ക പിൻ നൽകൂ."),
+ "confirm_bio": ("You are sending {a} rupees from your {acct} account to {n}. Approve with your fingerprint or face, or type your PIN.", "നിങ്ങളുടെ {acct} അക്കൗണ്ടിൽ നിന്ന് {n}-ന് {a} രൂപ അയക്കുന്നു. വിരലടയാളമോ മുഖമോ ഉപയോഗിച്ച് അംഗീകരിക്കൂ, അല്ലെങ്കിൽ പിൻ ടൈപ്പ് ചെയ്യൂ."),
  "pinvoice": ("Please type your PIN on the keypad. Never say your PIN aloud.", "പിൻ കീപാഡിൽ ടൈപ്പ് ചെയ്യൂ. പിൻ ഒരിക്കലും ഉറക്കെ പറയരുത്."),
  "badpin": ("That PIN was not correct. Nothing was sent. You have {k} attempts left.", "പിൻ തെറ്റാണ്. പണം അയച്ചില്ല. ഇനി {k} ശ്രമങ്ങൾ ബാക്കിയുണ്ട്."),
  "locked": ("Too many wrong PINs. Payments are locked for 5 minutes. Nothing was sent.", "തെറ്റായ പിൻ ഒരുപാട് തവണ നൽകി. 5 മിനിറ്റ് പേയ്മെന്റുകൾ ലോക്ക് ചെയ്തു. പണം അയച്ചില്ല."),
  "expired": ("That payment request expired. Nothing was sent. Please start again.", "ആ പേയ്മെന്റ് അഭ്യർത്ഥനയുടെ സമയം കഴിഞ്ഞു. പണം അയച്ചില്ല. വീണ്ടും തുടങ്ങൂ."),
  "success": ("Your payment of {a} rupees to {n} was successful. Your remaining balance is {b} rupees.", "{n}-ന് {a} രൂപ വിജയകരമായി അയച്ചു. നിങ്ങളുടെ ബാക്കി ബാലൻസ് {b} രൂപ."),
+ "upi_num": ("Number ending {l} is on UPI as {u}{c}. Do you want to send money to {u}? Say yes or no.",
+             "{l}-ൽ അവസാനിക്കുന്ന നമ്പർ യുപിഐയിൽ {u}{c} എന്ന പേരിലാണ്. {u}-ന് പണം അയക്കണോ? അതെ അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ."),
+ "upi_mine": ("I found {n} in your phone contacts. On UPI, number ending {l} is registered to {u}. Do you want to send money to {u}? Say yes or no.",
+              "നിങ്ങളുടെ ഫോൺ കോൺടാക്റ്റുകളിൽ {n} ഉണ്ട്. യുപിഐയിൽ {l}-ൽ അവസാനിക്കുന്ന ഈ നമ്പർ {u} എന്ന പേരിലാണ്. {u}-ന് പണം അയക്കണോ? അതെ അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ."),
+ "upi_diff": ("Please check. In your phone contacts, number ending {l} is saved as {n}, but on UPI it is registered to {u}. Do you want to send money to {u}? Say yes or no.",
+              "ശ്രദ്ധിക്കൂ. നിങ്ങളുടെ ഫോൺ കോൺടാക്റ്റുകളിൽ {l}-ൽ അവസാനിക്കുന്ന നമ്പർ {n} എന്നാണ് സേവ് ചെയ്തിരിക്കുന്നത്, പക്ഷേ യുപിഐയിൽ ഇത് {u} എന്ന പേരിലാണ്. {u}-ന് പണം അയക്കണോ? അതെ അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ."),
+ "upi_none": ("Number ending {l} is not on UPI. Nothing was prepared.", "{l}-ൽ അവസാനിക്കുന്ന നമ്പർ യുപിഐയിൽ ഇല്ല. ഒന്നും തയ്യാറാക്കിയില്ല."),
+ "upi_noname": ("Number ending {l} has a test UPI account, but no name is registered for it, so I cannot tell you who it belongs to. Nothing was prepared.",
+                "{l}-ൽ അവസാനിക്കുന്ന നമ്പറിന് ടെസ്റ്റ് യുപിഐ അക്കൗണ്ട് ഉണ്ട്, പക്ഷേ പേര് രജിസ്റ്റർ ചെയ്തിട്ടില്ല. അതിനാൽ ആരുടേതാണെന്ന് പറയാനാവില്ല. ഒന്നും തയ്യാറാക്കിയില്ല."),
+ "upi_self": ("That is your own number. Nothing was prepared.", "അത് നിങ്ങളുടെ സ്വന്തം നമ്പറാണ്. ഒന്നും തയ്യാറാക്കിയില്ല."),
+ "upi_full": ("Your contact list in Vaani is full. Remove some contacts to pay a new number. Nothing was prepared.",
+              "വാണിയിലെ കോൺടാക്റ്റ് ലിസ്റ്റ് നിറഞ്ഞു. പുതിയ നമ്പറിലേക്ക് അയക്കാൻ ചിലത് മാറ്റൂ. ഒന്നും തയ്യാറാക്കിയില്ല."),
+ "upi_down": ("I could not reach UPI just now. Nothing was sent. Please try again in a minute.",
+              "ഇപ്പോൾ യുപിഐയുമായി ബന്ധപ്പെടാനായില്ല. പണം അയച്ചില്ല. ഒരു മിനിറ്റ് കഴിഞ്ഞ് വീണ്ടും ശ്രമിക്കൂ."),
+ "notupi": ("this number is not on UPI. Nothing was sent.", "ഈ നമ്പർ യുപിഐയിൽ ഇല്ല. പണം അയച്ചില്ല."),
+ "declined": ("Your bank declined this payment: {why}. No money was taken from your account.",
+              "ബാങ്ക് ഈ പേയ്മെന്റ് നിരസിച്ചു: {why}. നിങ്ങളുടെ അക്കൗണ്ടിൽ നിന്ന് പണം പോയിട്ടില്ല."),
+ "processing": ("Your bank has not confirmed this payment yet. It will not be sent twice. Ask me for the payment status in a minute.",
+                "ബാങ്ക് ഈ പേയ്മെന്റ് ഇതുവരെ സ്ഥിരീകരിച്ചിട്ടില്ല. ഇത് രണ്ടുതവണ അയക്കില്ല. ഒരു മിനിറ്റ് കഴിഞ്ഞ് പേയ്മെന്റ് സ്റ്റാറ്റസ് ചോദിക്കൂ."),
  "failed": ("The payment could not be completed: {r}", "പേയ്മെന്റ് പൂർത്തിയായില്ല: {r}"),
  "cancelled": ("Cancelled. Nothing was sent.", "റദ്ദാക്കി. പണം അയച്ചിട്ടില്ല."),
  "over": ("That is more than the test limit of {lim} rupees per payment. Nothing was prepared.", "ഇത് ഒരു പേയ്മെന്റിനുള്ള പരിധിയായ {lim} രൂപയിൽ കൂടുതലാണ്. ഒന്നും തയ്യാറാക്കിയില്ല."),
@@ -290,6 +361,8 @@ M = {
  "bye": ("Okay. Say Hey Vaani whenever you need me.", "ശരി. ആവശ്യമുള്ളപ്പോൾ ഹേ വാണി എന്ന് വിളിക്കൂ."),
  "lang_keep": ("I will keep replying in {ln}. To change it, open Settings, or say: change language.", "ഞാൻ {ln}-ൽ തന്നെ മറുപടി നൽകും. മാറ്റാൻ സെറ്റിംഗ്സ് തുറക്കൂ, അല്ലെങ്കിൽ ഭാഷ മാറ്റൂ എന്ന് പറയൂ."),
 }
+M["success_ref"] = tuple(m.replace(". ", f". {r} ", 1) for m, r in zip(M["success"], ("UPI reference number ends in {r}.", "യുപിഐ റഫറൻസ് നമ്പർ {r}-ൽ അവസാനിക്കുന്നു.")))
+WHY = {"U30": ("the receiving bank did not accept it", "സ്വീകരിക്കുന്ന ബാങ്ക് സ്വീകരിച്ചില്ല")}   # NPCI-style codes, said plainly
 # Every Malayalam reply also gets its English twin (EN_OF), so a browser with no Malayalam voice can say the same reply
 # naturally in English while the screen shows Malayalam. Cleared at the start of each request.
 EN_OF = {}
@@ -317,6 +390,7 @@ STATUS = ["status", "സ്റ്റാറ്റസ്"]
 SEND = ["send", "transfer", "ayakk", "ayach", "kodukk", "അയക്ക", "അയയ്ക്ക", "ട്രാൻസ്ഫർ", "കൊടുക്ക", "സെൻഡ്", "സെന്റ്"]
 EMERG = ["emergency", "അടിയന്തര", "എമർജൻസി"]       # always the emergency flow
 HELP = ["help", "sahayam", "സഹായം", "ഹെൽപ്പ്"]     # emergency only when no payment is asked for ("help me send money")
+ADDC = ["add contact", "add a contact", "add contacts", "phone contact", "import contact", "കോൺടാക്റ്റ് ചേർക്ക", "കോൺടാക്ട് ചേർക്ക"]
 FIND = ["find", "search", "contact", "കണ്ടുപിടി", "കോൺടാക്റ്റ്", "ഫൈൻഡ്", "സെർച്ച്"]
 LANGW = ["language", "bhasha", "ഭാഷ"]
 BYE = ["bye", "thank you", "thanks", "that's all", "that is all", "nothing else", "nanni", "നന്ദി", "mathi", "മതി", "pinne kaanam", "പിന്നെ കാണാം"]
@@ -383,6 +457,83 @@ def norm(x):
     return x
 def qtok(x): return [w for w in re.findall(r"[a-z]+", norm(x)) if len(w) > 2 and w not in STOP and not w.startswith(("ayakk", "ayach", "cheyy", "rupe", "transf", "kodukk"))]
 
+# Phone contacts can be saved in English or Malayalam script, and spoken in either. Both are turned into the same rough
+# sound-key ("അമ്മ" and "Amma" -> "ama", "ജോസഫ്" and "Joseph" -> skeleton "jsf") so a name matches however it was written.
+ML_C = {"ക": "k", "ഖ": "kh", "ഗ": "g", "ഘ": "gh", "ങ": "ng", "ച": "ch", "ഛ": "chh", "ജ": "j", "ഝ": "jh", "ഞ": "nj", "ട": "t", "ഠ": "th",
+        "ഡ": "d", "ഢ": "dh", "ണ": "n", "ത": "th", "ഥ": "th", "ദ": "d", "ധ": "dh", "ന": "n", "പ": "p", "ഫ": "ph", "ബ": "b", "ഭ": "bh",
+        "മ": "m", "യ": "y", "ര": "r", "ല": "l", "വ": "v", "ശ": "sh", "ഷ": "sh", "സ": "s", "ഹ": "h", "ള": "l", "ഴ": "zh", "റ": "r"}
+ML_V = {"അ": "a", "ആ": "aa", "ഇ": "i", "ഈ": "ee", "ഉ": "u", "ഊ": "oo", "ഋ": "ru", "എ": "e", "ഏ": "e", "ഐ": "ai", "ഒ": "o", "ഓ": "o", "ഔ": "au",
+        "ം": "m", "ഃ": "h", "ൺ": "n", "ൻ": "n", "ർ": "r", "ൽ": "l", "ൾ": "l", "ൿ": "k"}
+ML_S = {"ാ": "aa", "ി": "i", "ീ": "ee", "ു": "u", "ൂ": "oo", "ൃ": "ru", "െ": "e", "േ": "e", "ൈ": "ai", "ൊ": "o", "ോ": "o", "ൌ": "au", "ൗ": "au"}
+def roman(x):
+    out, vowel = [], False                          # vowel: the last consonant still carries its built-in "a"
+    for ch in mlfix(x):
+        if ch in ML_C: out.append(("a" if vowel else "") + ML_C[ch]); vowel = True
+        elif ch in ML_S: out.append(ML_S[ch]); vowel = False
+        elif ch == "്": vowel = False
+        else: out.append(("a" if vowel else "") + (ML_V.get(ch) or ch)); vowel = False
+    return "".join(out) + ("a" if vowel else "")
+def pkey(w):
+    w = re.sub(r"[^a-z]", "", roman(w.lower()))
+    for a, b in (("nr", "nt"), ("chh", "ch"), ("aa", "a"), ("ee", "i"), ("oo", "u"), ("ou", "u"), ("kh", "k"), ("gh", "g"), ("jh", "j"), ("th", "t"),
+                 ("dh", "d"), ("ph", "f"), ("bh", "b"), ("sh", "s"), ("zh", "l"), ("w", "v"), ("z", "s"), ("ck", "k"), ("q", "k"), ("y", "i")):
+        w = w.replace(a, b)
+    return re.sub(r"(.)\1+", r"\1", re.sub(r"(ch|sh|ng|nj)\1+", r"\1", w))    # "chechchi" and "chechi" are one name
+def skel(k): return k[:1] + re.sub(r"[aeiou]", "", k[1:])
+def words_of(x): return re.findall(r"[a-z]+|[ഀ-ൿ‌‍]+", mlfix(x.lower()))
+NOT_NAME = tuple(pkey(w) for w in ("ayak", "ayach", "kodu", "rupa", "rupe", "rupi", "send", "transf", "pais", "balan", "chey", "venam", "please"))
+def name_words(x):   # the words of a request that could be a name: no numbers, amounts or "send"
+    out = []
+    for w in words_of(x):
+        k = pkey(w)
+        if len(k) < 3 or w in STOP or w in EN or w in MN or w in MULT or w in YES or w in NO or k.startswith(NOT_NAME): continue
+        if re.search(r"[ഀ-ൿ]", w) and (has(w, SEND) or ml_amount(w) is not None): continue
+        out.append(k)
+    return out
+def match_mine(x, pool):
+    """The user's own contacts best matching what was said, in English, Malayalam or Manglish; [] if none is close."""
+    mob = re.search(r"\b\d{10}\b", x)
+    if mob: return [c for c in pool if c["mobile"] == mob.group()]
+    q = name_words(x)
+    def fit(k, w):
+        if k == w: return 3
+        if len(k) >= 3 and w.startswith(k): return 2                 # "ammakku" (to Amma) starts with "ama"
+        if len(skel(k)) >= 2 and skel(k) == skel(w): return 2           # vowels heard differently: Joseph / Josaph
+        return 1 if len(k) >= 4 and difflib.SequenceMatcher(None, k, w).ratio() >= 0.8 else 0
+    best, out = 1, []
+    for c in pool:
+        s = sum(max((fit(k, w) for w in q), default=0) for k in c["keys"])
+        if s > best: best, out = s, [c]
+        elif s == best and s > 1: out.append(c)
+    return out
+def find(P, x):   # the user's own phone contacts first, then the demo directory; a mobile number only matches itself
+    mine = MINE.get(P["mobile"]); x = join_numbers(x); m = mobile_in(x)
+    if m: return [c for c in mine or [] if c["mobile"] == m] or ([DIR_MOB[m]] if m in DIR_MOB else [])
+    return (match_mine(x, mine) if mine else []) or match(x)
+def find_in(x, pool): return match_mine(x, pool) if pool and pool[0]["mine"] else match(x, pool, city=True)
+
+DIGIT_W = {"zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9"}
+_DW = r"(?:(?:double|triple)\s+)?(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b"
+DIGIT_RUN = re.compile(rf"\b{_DW}(?:[\s,-]+{_DW}){{6,}}", re.I)
+def join_numbers(x):
+    """A phone number said or written in pieces becomes one: "98476 54321", "+91 98476-54321", "nine eight four seven ..."."""
+    def words(m):
+        out, k = [], 1
+        for w in re.findall(r"[a-z]+", m.group().lower()):
+            if w in ("double", "triple"): k = 2 if w == "double" else 3
+            else: out.append(DIGIT_W[w] * k); k = 1
+        return "".join(out)
+    def glue(m):
+        g = re.findall(r"\d+", m.group())
+        for i in range(len(g)):
+            for j in range(i + 1, len(g) + 1):
+                p = phone10("".join(g[i:j])) if len("".join(g[i:j])) in (10, 11, 12) else ""
+                if p: return " ".join(g[:i] + [p] + g[j:])
+        return m.group()
+    return re.sub(r"\+?\d+(?:[\s-]+\d+)+", glue, DIGIT_RUN.sub(words, x))
+def mobile_in(x):
+    m = re.search(r"(?<!\d)[6-9]\d{9}(?!\d)", x or ""); return m.group() if m else ""
+
 UNSURE = -1
 def ml_amount(x):
     """Malayalam/Manglish number words added up. None if there are none, UNSURE if a word looks like a number but is not
@@ -439,8 +590,40 @@ def match(x, pool=None, city=False):
         out = run(q2) if q2 else []
     return out
 
-def desc(c, l): 
-    return f"{c['name']}, {c['city']}, മൊബൈൽ {c['mobile'][-4:]}-ൽ അവസാനിക്കുന്നു" if l == "ml" else f"{c['name']}, {c['city']}, mobile ending {c['mobile'][-4:]}"
+def desc(c, l):
+    where = (c["city"] or ("ഫോൺ കോൺടാക്റ്റ്" if l == "ml" else "phone contact"))
+    return f"{c['name']}, {where}, മൊബൈൽ {c['mobile'][-4:]}-ൽ അവസാനിക്കുന്നു" if l == "ml" else f"{c['name']}, {where}, mobile ending {c['mobile'][-4:]}"
+def nf(P): return "notfound_mine" if MINE.get(P["mobile"]) else "notfound"
+
+# ---------- UPI: who a number belongs to, and the rail that moves the money (upi.py) ----------
+RAIL = upi.make_rail(registry=lambda m: DIR_MOB[m]["name"] if m in DIR_MOB else None)   # the sandbox knows the directory's names
+PAYEES = {}
+def lookup(handle):
+    """The rail's answer for a mobile number or UPI ID (a Payee, or None: not on UPI), kept 10 minutes. Raises upi.UPIError."""
+    hit = PAYEES.get(handle)
+    if hit and hit[0] > now(): return hit[1]
+    p = RAIL.resolve(handle)
+    if len(PAYEES) > 5000: PAYEES.clear()
+    PAYEES[handle] = (now() + 600, p); return p
+def bank_name(c):   # the name registered at the bank behind a contact's number; "" if there is none or UPI is unreachable
+    try: p = lookup(c["mobile"])
+    except upi.UPIError: return ""
+    return p.name if p else ""
+def same_person(saved, registered):   # "Ammu Chechi" and "Ammu Krishnan" share a name; "Electricity Office" and "Ravi Kumar" do not
+    a, b = {pkey(w) for w in words_of(saved)}, {pkey(w) for w in words_of(registered)}
+    return any(x == y or (min(len(x), len(y)) >= 3 and (x.startswith(y) or y.startswith(x))) for x in a for y in b)
+def upi_contact(P, m):
+    """A number outside the user's contacts and the directory: ask UPI whose it is, and save it as a UPI payee.
+    Returns (contact, None), or (None, the reply key saying why not)."""
+    if m == P["mobile"]: return None, "upi_self"
+    try: p = lookup(m)
+    except upi.UPIError: return None, "upi_down"
+    if not p: return None, "upi_none"
+    if not p.name: return None, "upi_noname"
+    cid = mine_id(P["mobile"], m)
+    if cid not in CBY and len(MINE.get(P["mobile"], [])) >= MAX_MINE: return None, "upi_full"
+    with closing(db()) as c: c.execute("begin immediate"); upsert_contact(c, P["mobile"], cid, p.name, m, 1, UPI_CAT); c.execute("commit")
+    load_mine(P["mobile"]); return CBY[cid], None
 
 # ---------- payment engine ----------
 def prepare_transfer(P, contact_id, amt):
@@ -449,7 +632,7 @@ def prepare_transfer(P, contact_id, amt):
         a = c.execute("select * from accounts where id=? and owner_mobile=? and active=1", (P["primary_account"], P["mobile"])).fetchone()
         ct = c.execute("select ct.*, ac.active ac_on from contacts ct join accounts ac on ac.id=ct.account_id where ct.id=?", (contact_id,)).fetchone()
         if not a: return "noacct", None
-        if not ct or not ct["active"] or not ct["ac_on"]: return "notfound", None
+        if not ct or not ct["active"] or not ct["ac_on"] or (ct["owner"] and ct["owner"] != P["mobile"]): return "notfound", None
         if not isinstance(amt, int) or amt <= 0: return "badamt", None
         if amt > PER_TXN: return "over", None
         if a["balance"] < amt: return "nobal", None
@@ -465,17 +648,36 @@ def cancel_pending(pid):
     if pid:
         with closing(db()) as c: c.execute("update pending_transfers set status='cancelled' where id=? and status='pending'", (pid,))
 
-def confirm_transfer(P, pend_id, pin):
-    """PIN check + revalidation + atomic double-entry execution. Safe to call twice (idempotent)."""
+def confirm_transfer(P, pend_id, pin, approved=False):
+    """PIN (or a verified fingerprint/face) and every check, then UPI moves the money (RAIL.pay), then the ledger
+    records UPI's answer. Safe to call twice: a payment UPI has not answered yet is asked about, never sent again."""
+    r = authorize(P, pend_id, pin, approved)
+    if r["key"] not in ("go", "processing"): return r
+    try: res = RAIL.pay(r["order"]) if r["key"] == "go" else RAIL.status(pend_id)
+    except NotImplementedError: res = upi.PayResult(upi.FAILED, code="NA", reason="this UPI connection is not set up")
+    except Exception as e: res = upi.PayResult(upi.PENDING, reason=str(e)[:200])   # no clear answer: never assume, never pay twice
+    return settle(P, pend_id, res, approved)
+
+def rrn_of(c, pend_id):
+    r = c.execute("select rrn from transfers where pending_id=?", (pend_id,)).fetchone(); return (r and r["rrn"]) or ""
+def authorize(P, pend_id, pin, approved):
+    """Everything before the money moves. On success the payment is 'processing' and an order for the rail comes back."""
+    with closing(db()) as c:      # who is being paid: asked before taking the database lock, since UPI may take a moment
+        ct = c.execute("select ct.mobile from pending_transfers p join contacts ct on ct.id=p.contact_id where p.id=? and p.profile_id=?", (pend_id, P["id"])).fetchone()
+    payee = "?"
+    if ct:
+        try: payee = lookup(ct["mobile"])
+        except upi.UPIError: payee = "?"
     c = db()
     try:
         c.execute("begin immediate")
         p = c.execute("select * from profiles where id=?", (P["id"],)).fetchone()
         pend = c.execute("select * from pending_transfers where id=? and profile_id=?", (pend_id, P["id"])).fetchone()
         if not pend: c.execute("rollback"); return {"key": "missing"}
-        if pend["status"] == "success": c.execute("rollback"); return {"key": "success", "pend": dict(pend), "dup": True}
+        if pend["status"] == "success": rrn = rrn_of(c, pend_id); c.execute("rollback"); return {"key": "success", "pend": dict(pend), "dup": True, "rrn": rrn}
+        if pend["status"] == "processing": c.execute("rollback"); return {"key": "processing"}   # sent already: only ask what happened
         if p["locked_until"] > now(): c.execute("rollback"); return {"key": "locked"}
-        if not hmac.compare_digest(hpin(pin, p["pin_salt"]), p["pin_hash"]):
+        if not approved and not hmac.compare_digest(hpin(pin or "", p["pin_salt"]), p["pin_hash"]):
             fails, lock = p["pin_fails"] + 1, 0
             if fails >= MAX_TRIES: fails, lock = 0, now() + LOCK_SECS
             c.execute("update profiles set pin_fails=?, locked_until=? where id=?", (fails, lock, P["id"]))
@@ -483,7 +685,8 @@ def confirm_transfer(P, pend_id, pin):
             return {"key": "locked"} if lock else {"key": "badpin", "left": MAX_TRIES - fails}
         c.execute("update profiles set pin_fails=0 where id=?", (P["id"],))
         def end(status, key): c.execute("update pending_transfers set status=? where id=?", (status, pend_id)); c.execute("commit"); return {"key": key}
-        if pend["status"] != "pending": c.execute("commit"); return {"key": "cancelled" if pend["status"] == "cancelled" else "expired"}
+        if pend["status"] != "pending":
+            c.execute("commit"); return {"key": {"cancelled": "cancelled", "failed": "declined"}.get(pend["status"], "expired")}
         if now() > pend["expires_at"]: return end("expired", "expired")
         a = c.execute("select * from accounts where id=? and owner_mobile=? and active=1", (pend["from_account"], P["mobile"])).fetchone()
         b = c.execute("select * from accounts where id=? and active=1", (pend["to_account"],)).fetchone()
@@ -492,21 +695,51 @@ def confirm_transfer(P, pend_id, pin):
         used = c.execute("""select coalesce(sum(t.amount),0) from transfers t join accounts s on s.id=t.from_account
             where s.owner_mobile=? and t.status='success' and t.created>=?""", (P["mobile"], day0())).fetchone()[0]
         if used + pend["amount"] > PER_DAY: return end("failed", "daylim")
-        tid = uuid.uuid4().hex
-        c.execute("update accounts set balance=balance-? where id=?", (pend["amount"], a["id"]))
-        c.execute("update accounts set balance=balance+? where id=?", (pend["amount"], b["id"]))
-        c.execute("insert into transfers values(?,?,?,?,?,?,?)", (tid, pend_id, a["id"], b["id"], pend["amount"], "success", now()))
-        c.execute("insert into ledger_entries(transfer_id,account_id,delta) values(?,?,?)", (tid, a["id"], -pend["amount"]))
-        c.execute("insert into ledger_entries(transfer_id,account_id,delta) values(?,?,?)", (tid, b["id"], pend["amount"]))
-        c.execute("update pending_transfers set status='success' where id=?", (pend_id,))
-        c.execute("insert or ignore into beneficiaries values(?,?,?)", (P["id"], pend["contact_id"], now()))
-        audit(c, P["id"], "execute", tid); c.execute("commit")
-        return {"key": "success", "pend": dict(pend), "transfer_id": tid}
+        if payee == "?": return end("failed", "upi_down")
+        if not payee: return end("failed", "notupi")
+        c.execute("update pending_transfers set status='processing' where id=?", (pend_id,))
+        audit(c, P["id"], "upi_pay", f"{pend_id} {RAIL.key} {payee.vpa}"); c.execute("commit")
+        return {"key": "go", "order": upi.PayOrder(pend_id, f"{P['mobile']}@vaani", payee, pend["amount"])}
     except Exception as e:
         try: c.execute("rollback")
         except Exception: pass
         return {"key": "failed_internal", "err": str(e)}
     finally: c.close()
+
+def settle(P, pend_id, res, approved=False):
+    """Record UPI's answer. SUCCESS: atomic double-entry in Vaani's ledger, with the UPI reference. FAILED: nothing moves.
+    PENDING: still 'processing'; asking again later (status) settles it."""
+    c = db()
+    try:
+        c.execute("begin immediate")
+        pend = c.execute("select * from pending_transfers where id=? and profile_id=?", (pend_id, P["id"])).fetchone()
+        if not pend: c.execute("rollback"); return {"key": "missing"}
+        if pend["status"] == "success": rrn = rrn_of(c, pend_id); c.execute("rollback"); return {"key": "success", "pend": dict(pend), "dup": True, "rrn": rrn}
+        if pend["status"] != "processing": c.execute("rollback"); return {"key": "declined" if pend["status"] == "failed" else pend["status"]}
+        if res.status == upi.PENDING: c.execute("rollback"); return {"key": "processing"}
+        if res.status != upi.SUCCESS:
+            c.execute("update pending_transfers set status='failed' where id=?", (pend_id,))
+            audit(c, P["id"], "upi_declined", f"{pend_id} {res.code} {res.reason}"[:300]); c.execute("commit")
+            return {"key": "declined", "code": res.code, "why": res.reason}
+        tid, amt = uuid.uuid4().hex, pend["amount"]
+        c.execute("update accounts set balance=balance-? where id=?", (amt, pend["from_account"]))
+        c.execute("update accounts set balance=balance+? where id=?", (amt, pend["to_account"]))
+        ins(c, "transfers", TR_COLS, (tid, pend_id, pend["from_account"], pend["to_account"], amt, "success", now(), res.rrn))
+        c.execute("insert into ledger_entries(transfer_id,account_id,delta) values(?,?,?)", (tid, pend["from_account"], -amt))
+        c.execute("insert into ledger_entries(transfer_id,account_id,delta) values(?,?,?)", (tid, pend["to_account"], amt))
+        c.execute("update pending_transfers set status='success' where id=?", (pend_id,))
+        c.execute("insert or ignore into beneficiaries values(?,?,?)", (P["id"], pend["contact_id"], now()))
+        audit(c, P["id"], "execute", f"{tid} rrn {res.rrn}" + (" passkey" if approved else "")); c.execute("commit")
+        return {"key": "success", "pend": dict(pend), "transfer_id": tid, "rrn": res.rrn}
+    except Exception as e:
+        try: c.execute("rollback")
+        except Exception: pass
+        return {"key": "failed_internal", "err": str(e)}
+    finally: c.close()
+
+def settle_processing(P):   # payments UPI had not answered yet: ask again (before any status is reported)
+    with closing(db()) as c: ids = [r[0] for r in c.execute("select id from pending_transfers where profile_id=? and status='processing'", (P["id"],))]
+    for pid in ids: confirm_transfer(P, pid, None)
 
 def my_balance(P):
     with closing(db()) as c: return c.execute("select label,balance from accounts where id=?", (P["primary_account"],)).fetchone()
@@ -515,7 +748,12 @@ def result_say(P, r, l):
     if k == "success":
         p = r["pend"]
         with closing(db()) as c: n = c.execute("select name from contacts where id=?", (p["contact_id"],)).fetchone()["name"]
-        return t("success", l, a=f"{p['amount']:,}", n=n, b=f"{my_balance(P)['balance']:,}")
+        return t("success_ref" if r.get("rrn") else "success", l, a=f"{p['amount']:,}", n=n, b=f"{my_balance(P)['balance']:,}", r=(r.get("rrn") or "")[-4:])
+    if k == "declined":
+        why = WHY.get(r.get("code"), (r.get("why") or "no reason was given", "ബാങ്ക് കാരണം പറഞ്ഞില്ല"))
+        return t2("declined", l, lambda L: {"why": why[1 if L == "ml" else 0]})
+    if k == "notupi": return t("failed", l, r=t(k, l))
+    if k in ("processing", "upi_down"): return t(k, l)
     if k == "badpin": return t("badpin", l, k=r["left"])
     if k in ("over", "daylim"): return t("failed", l, r=t(k, l, lim=PER_TXN if k == "over" else PER_DAY))
     if k in ("nobal", "notfound", "badamt", "noacct"): return t("failed", l, r=t(k, l))
@@ -527,7 +765,8 @@ def history(P, l, n=3, status_only=False):
             where p.profile_id=? and (p.status!='pending' or p.expires_at>?) order by p.created desc limit ?""", (P["id"], now(), n)).fetchall()
     if not rows: return t("nostatus" if False else "nohist", l)
     word = {"success": ("successful", "വിജയിച്ചു"), "cancelled": ("cancelled", "റദ്ദാക്കി"), "failed": ("failed", "പരാജയപ്പെട്ടു"),
-            "expired": ("expired", "കാലഹരണപ്പെട്ടു"), "pending": ("waiting for PIN", "പിൻ കാത്തിരിക്കുന്നു")}
+            "expired": ("expired", "കാലഹരണപ്പെട്ടു"), "pending": ("waiting for PIN", "പിൻ കാത്തിരിക്കുന്നു"),
+            "processing": ("waiting for the bank", "ബാങ്കിന്റെ മറുപടി കാത്തിരിക്കുന്നു")}
     w = lambda s, L: word[s][1 if L == "ml" else 0]
     if status_only: r = rows[0]; return t2("status", l, lambda L: {"a": r["amount"], "n": r["name"], "s": w(r["status"], L)})
     return t2("hist", l, lambda L: {"i": "; ".join((f"{r['name']}-ന് {r['amount']} രൂപ, {w(r['status'], L)}" if L == "ml" else
@@ -537,25 +776,38 @@ def history(P, l, n=3, status_only=False):
 def new_sess(P): return dict(state="IDLE", lang=P["lang"], fails=0, menu=False, pool=[], cands=[], contact=None, amt=None, pend=None, last="")
 def reset_flow(s): cancel_pending(s["pend"]); s.update(state="IDLE", pool=[], cands=[], contact=None, amt=None, pend=None)
 
-def resolve(s, found, amt):
+def resolve(s, P, found, amt, num=False):
     l = s["lang"]; s["amt"] = amt
-    if not found: s.update(state="IDLE"); return t("notfound", l)
+    if not found: s.update(state="IDLE"); return t(nf(P), l)
     if len(found) == 1:
-        s.update(state="VERIFY", contact=found[0], pool=[], cands=[]); c = found[0]
-        return t("found", l, n=c["name"], c=c["city"], l=c["mobile"][-4:])
+        s.update(state="VERIFY", contact=found[0], pool=[], cands=[]); c = found[0]; l4 = c["mobile"][-4:]
+        u = bank_name(c) if c["mine"] or num else ""          # the name at the bank: said before any money moves
+        if u and c["mine"] and c["category"] != UPI_CAT:
+            return t("upi_mine" if same_person(c["name"], u) else "upi_diff", l, n=c["name"], u=u, l=l4)
+        if u: return t("upi_num", l, u=u, c=f", {c['city']}" if c["city"] else "", l=l4)
+        if c["mine"]: return t("found_mine", l, n=c["name"], l=l4)
+        return t("found", l, n=c["name"], c=c["city"], l=l4)
     if len(found) <= 3:
         s.update(state="PICK", cands=found, pool=found)
         return t2("pick", l, lambda L: {"o": "; ".join(f"{i+1}: {desc(c, L)}" for i, c in enumerate(found))})
     s.update(state="NARROW", pool=found[:200]); return t("narrow", l, k=len(found))
 
+def payee_step(s, P, text, amt):   # a name, or a mobile number that may be new: then UPI says whose it is
+    found, m = find(P, text), mobile_in(join_numbers(text))
+    if not found and m:
+        c, why = upi_contact(P, m)
+        if not c: s.update(state="IDLE"); return t(why, s["lang"], l=m[-4:])
+        found = [c]
+    return resolve(s, P, found, amt, num=bool(m))
+
 def make_pending(s, P, c, amt):
     err, pend = prepare_transfer(P, c["id"], amt)
     if err: reset_flow(s); return t("failed", s["lang"], r=t(err, s["lang"], lim=PER_TXN if err == "over" else PER_DAY))
     s.update(state="PIN", contact=c, amt=amt, pend=pend["id"], pool=[], cands=[])
-    return t("confirm_pay", s["lang"], a=f"{amt:,}", acct=pend["acct"], n=c["name"])
+    return t("confirm_bio" if has_passkey(P["mobile"]) else "confirm_pay", s["lang"], a=f"{amt:,}", acct=pend["acct"], n=c["name"])
 
 def step(s, P, text, conf):
-    l = s["lang"] = P["lang"]; text = mlfix((text or "").strip())
+    l = s["lang"] = P["lang"]; text = join_numbers(mlfix((text or "").strip()))
     yesno_word = s["state"] in ("VERIFY", "HELP_CONFIRM") and set(toks(text.lower())) & (YES | NO)
     if not text or (conf < 0.6 and not (yesno_word and conf >= 0.3)):   # noise or silence; a short "yes" often scores low
         s["fails"] += 1
@@ -581,8 +833,8 @@ def step(s, P, text, conf):
         return t("pinvoice", l)                                   # PIN is never taken by voice
     if st == "VERIFY":
         if sends(low):                                            # "send 100 to Priya" while confirming Ashok: start again
-            found = match(text)
-            if found and s["contact"]["id"] not in {c["id"] for c in found}: reset_flow(s); return resolve(s, found, amount(low))
+            found = find(P, text)
+            if found and s["contact"]["id"] not in {c["id"] for c in found}: reset_flow(s); return resolve(s, P, found, amount(low))
         yes, no = bool(w & YES) or sends(low), bool(w & NO)
         if yes and no: return t("yesno", l)                       # "it's not him", or Vaani's own voice picked up: ask again
         if yes:
@@ -596,12 +848,12 @@ def step(s, P, text, conf):
     if st in ("PICK", "NARROW"):
         if st == "PICK":
             for i, o in enumerate(ORD[:len(s["cands"])]):
-                if w & o: return resolve(s, [s["cands"][i]], s["amt"])
+                if w & o: return resolve(s, P, [s["cands"][i]], s["amt"])
         d4 = re.search(r"\b\d{4}\b", low)
         if d4: f = [c for c in s["pool"] if c["mobile"].endswith(d4.group())]
-        else: f = match(text, s["pool"], city=True)
+        else: f = find_in(text, s["pool"])
         if not f: return t("narrow", l, k=len(s["pool"])) if st == "NARROW" else t2("pick", l, lambda L: {"o": "; ".join(f"{i+1}: {desc(c, L)}" for i, c in enumerate(s["cands"]))})
-        return resolve(s, f, s["amt"])
+        return resolve(s, P, f, s["amt"])
     if st == "HELP_CONFIRM":
         if w & YES and not w & NO: s["state"] = "IDLE"; return t("emerg_call", l, n=P["emerg_name"])
         if w & NO and not w & YES: reset_flow(s); return t("cancelled", l)
@@ -615,25 +867,56 @@ def step(s, P, text, conf):
         if w & ORD[1]: s["state"] = "ASK_PAYEE"; return t("askpayee", l)
         if w & ORD[2]: return history(P, l)
     s["menu"] = False
-    if st == "ASK_PAYEE": return resolve(s, match(text), s["amt"])
+    if st == "ASK_PAYEE": return payee_step(s, P, text, s["amt"])
     if has(low, EMERG) or (has(low, HELP) and not sending):
         if not P["emerg_name"]: return t("emerg_none", l)
         s["state"] = "HELP_CONFIRM"; return t("emerg_ask", l, n=P["emerg_name"])
-    if has(low, STATUS): return history(P, l, status_only=True)
+    if has(low, STATUS): settle_processing(P); return history(P, l, status_only=True)
     if has(low, HIST): return history(P, l)
     if sending:                                                   # before balance: "500 paisa ayakkanam" is a payment
-        found = match(text)
+        found = find(P, text)
+        if not found and mobile_in(text): return payee_step(s, P, text, amount(low))
         if not found:
-            if re.search(r"\bto\b|kku|ക്ക്|inu|ന്", low) or qtok(text): return t("notfound", l)
+            if re.search(r"\bto\b|kku|ക്ക്|inu|ന്", low) or qtok(text) or name_words(text): return t(nf(P), l)
             s.update(state="ASK_PAYEE", amt=amount(low)); return t("askpayee", l)
-        return resolve(s, found, amount(low))
+        return resolve(s, P, found, amount(low), num=bool(mobile_in(text)))
     if has(low, BAL): b = my_balance(P); return t("bal", l, acct=b["label"], a=f"{b['balance']:,}")
+    if has(low, ADDC): s["show"] = "contacts"; return t("addc", l)
     if has(low, FIND):
-        found = match(text)
-        if not found: return t("notfound", l)
+        found = find(P, text)
+        if not found: return t(nf(P), l)
         if len(found) > 3: s["pool"] = found[:200]; return t("narrow", l, k=len(found))
         return t2("contacts", l, lambda L: {"o": "; ".join(desc(c, L) for c in found)})
     return t("unknown", l)
+
+# ---------- fingerprint or face: passkeys (WebAuthn) ----------
+# The phone checks the fingerprint or face itself and signs this payment's one-time challenge with a key that never leaves
+# the device; Vaani only keeps the public key and checks the signature. Vaani never sees a fingerprint or a face.
+# Challenges are signed tickets (no server memory), so this also works when each request reaches a different server copy.
+def b64u(x): return base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
+def b64e(b): return base64.urlsafe_b64encode(b).decode().rstrip("=")
+def ticket(mobile, purpose, ttl=300):
+    ch = b64e(secrets.token_bytes(32)); body = f"{mobile}|{purpose}|{ch}|{int(now()) + ttl}"
+    return ch, f"{body}|{sign(body)}"
+def ticket_challenge(tk, mobile, purpose):
+    p = (tk or "").split("|")
+    if len(p) != 5 or not p[3].isdigit() or not hmac.compare_digest(p[4], sign("|".join(p[:4]))): return None
+    return p[2] if p[0] == mobile and p[1] == purpose and int(p[3]) > now() else None
+def site(request):   # this page's origin and its passkey site name ("localhost", "vaani-say-it-pay-it.vercel.app")
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme).split(",")[0].strip()
+    return f"{proto}://{host}", host.split(":")[0]
+def client_ok(cd, typ, challenge, origin):
+    try: d = json.loads(cd)
+    except ValueError: return False
+    return d.get("type") == typ and d.get("challenge") == challenge and d.get("origin") == origin
+def auth_ok(ad, rp_id):   # signed for this site, with the user present (0x01) and verified by fingerprint, face or device lock (0x04)
+    return len(ad) >= 37 and hmac.compare_digest(ad[:32], hashlib.sha256(rp_id.encode()).digest()) and ad[32] & 0x05 == 0x05
+def passkey_ids(mobile):
+    with closing(db()) as c: return [r[0] for r in c.execute("select cred_id from passkeys where mobile=?", (mobile,))]
+def has_passkey(mobile): return bool(passkey_ids(mobile))
+
+init()   # here, once everything the contacts need (sound-keys) is defined
 
 # ---------- API ----------
 class Mob(BaseModel): mobile: str
@@ -646,6 +929,10 @@ class Turn(BaseModel): text: str = ""; confidence: float = 1.0; start: bool = Fa
 class Prep(BaseModel): contact_id: int; amount: int
 class Conf(BaseModel): pending_id: str; pin: str
 class Canc(BaseModel): pending_id: str
+class PhoneContact(BaseModel): name: str = ""; tel: List[str] = []
+class MyContacts(BaseModel): contacts: List[PhoneContact]
+class PkReg(BaseModel): ticket: str; id: str; client_data: str; auth_data: str; public_key: str; alg: int
+class PkPay(BaseModel): pending_id: str; ticket: str; id: str; client_data: str; auth_data: str; signature: str
 
 def who(tok, need_profile=True):
     u = token_mobile(tok)
@@ -666,7 +953,8 @@ def out(s, P, msg, **extra):
     pend = None
     if s["pend"]: pend = {"id": s["pend"], "amount": s["amt"], "to": s["contact"]["name"]}
     return {"say": msg, "say_en": en, "lang": s["lang"], "state": s["state"], "balance": b["balance"], "account": b["label"], "pending": pend,
-            "needs_pin": s["state"] == "PIN", "end": s.pop("bye", False), "carry": export_state(P["mobile"]), **extra}
+            "needs_pin": s["state"] == "PIN", "bio": has_passkey(P["mobile"]), "end": s.pop("bye", False), "show": s.pop("show", None),
+            "carry": export_state(P["mobile"]), **extra}
 
 def valid_mobile(m): return bool(re.fullmatch(r"\d{10}", m or ""))
 API_LOCK = asyncio.Lock()      # one API request at a time per server copy, so SQLite never sees two writers at once
@@ -695,7 +983,7 @@ def verify(b: Verify):
     with closing(db()) as c: p = c.execute("select name,lang,speak,rate from profiles where mobile=?", (b.mobile,)).fetchone()
     return {"token": tok, "registered": bool(p), "name": p["name"] if p else (DEMO[b.mobile][0] if b.mobile in DEMO else ""),
             "lang": p["lang"] if p else None, "speak": p["speak"] if p else None, "rate": p["rate"] if p else None, "accounts": accts(b.mobile),
-            "carry": export_state(b.mobile)}
+            "bio": bool(p) and has_passkey(b.mobile), "carry": export_state(b.mobile)}
 @app.post("/api/profile/register")
 def register(b: Reg, x_token: str = Header(None)):
     mob, p = who(x_token, need_profile=False)
@@ -722,11 +1010,108 @@ def settings(b: Settings, x_token: str = Header(None)):
 def me(x_token: str = Header(None)):
     mob, P = who(x_token); b = my_balance(P)
     return {"name": P["name"], "lang": P["lang"], "speak": P["speak"], "rate": P["rate"], "balance": b["balance"], "account": b["label"], "accounts": accts(mob),
-            "limits": {"per_payment": PER_TXN, "per_day": PER_DAY}, "engines": engines()}
+            "limits": {"per_payment": PER_TXN, "per_day": PER_DAY}, "engines": engines(), "bio": has_passkey(mob), "my_contacts": len(MINE.get(mob, [])), "upi": RAIL.describe()}
 @app.get("/api/contacts/search")
 def search(q: str, x_token: str = Header(None)):
-    who(x_token); f = match(q)
-    return {"count": len(f), "results": [{"id": c["id"], "name": c["name"], "category": c["category"], "city": c["city"], "last4": c["mobile"][-4:]} for c in f[:8]]}
+    _, P = who(x_token); f = find(P, q); m = mobile_in(join_numbers(q))
+    if not f and m:                                      # a new number: UPI says whose it is
+        ct, why = upi_contact(P, m)
+        if ct: f = [ct]
+        elif why == "upi_down": raise HTTPException(503, t(why, "en"))
+    return {"count": len(f), "results": [{"id": c["id"], "name": c["name"], "category": c["category"], "city": c["city"], "mine": c["mine"],
+                                          "where": c["city"] or ("on UPI" if c["category"] == UPI_CAT else "phone contact"), "last4": c["mobile"][-4:]} for c in f[:8]]}
+@app.get("/api/contacts/mine")
+def list_mine(x_token: str = Header(None)):
+    mob, _ = who(x_token)
+    return {"items": [{"id": c["id"], "name": c["name"], "last4": c["mobile"][-4:]} for c in MINE.get(mob, [])], "max": MAX_MINE}
+@app.post("/api/contacts/mine")
+def add_mine(b: MyContacts, x_token: str = Header(None)):
+    """Contacts the user picked on their phone (Contact Picker) or typed in. Only name and one mobile number are kept."""
+    mob, P = who(x_token); added = skipped = 0; full = False
+    with closing(db()) as c:
+        have = {r[0] for r in c.execute("select id from contacts where owner=? and active=1", (mob,))}
+        c.execute("begin immediate")
+        for pc in b.contacts[:200]:
+            name = re.sub(r"\s+", " ", pc.name or "").strip()[:40]; num = next((n for n in map(phone10, pc.tel[:5]) if n), "")
+            if not name or not num or num == mob: skipped += 1; continue
+            cid = mine_id(mob, num)
+            if cid not in have and len(have) >= MAX_MINE: skipped += 1; full = True; continue
+            upsert_contact(c, mob, cid, name, num); have.add(cid); added += 1
+        audit(c, P["id"], "contacts_add", str(added)); c.execute("commit")
+    load_mine(mob)
+    return {"added": added, "skipped": skipped, "full": full, "total": len(MINE.get(mob, [])), "carry": export_state(mob)}
+@app.get("/api/upi/resolve")
+def upi_resolve(handle: str, x_token: str = Header(None)):
+    """Who a mobile number or UPI ID belongs to on UPI, before paying: the name registered at their bank."""
+    who(x_token); h = phone10(handle) or handle.strip().lower()
+    if not (upi.is_mobile(h) or upi.is_vpa(h)): raise HTTPException(400, "Enter a 10-digit mobile number or a UPI ID.")
+    try: p = lookup(h)
+    except upi.UPIError: raise HTTPException(503, "UPI could not be reached. Please try again in a minute.")
+    return {"found": bool(p), "name": p.name if p else "", "vpa": p.vpa if p else "", "bank": p.bank if p else "", **RAIL.describe()}
+@app.post("/api/contacts/mine/clear")
+def clear_mine(x_token: str = Header(None)):
+    mob, P = who(x_token)
+    with closing(db()) as c: c.execute("update contacts set active=0, mobile='' where owner=?", (mob,)); audit(c, P["id"], "contacts_clear")
+    load_mine(mob)
+    return {"total": 0, "carry": export_state(mob)}
+@app.post("/api/passkey/options")
+def pk_options(request: Request, x_token: str = Header(None)):
+    mob, P = who(x_token); _, rp = site(request); ch, tk = ticket(mob, "reg")
+    return {"challenge": ch, "ticket": tk, "rp": {"id": rp, "name": "Vaani (test money)"}, "exclude": passkey_ids(mob),
+            "user": {"id": b64e(hashlib.sha256(("vaani-user:" + mob).encode()).digest()[:16]), "name": f"{P['name']} (Vaani)", "displayName": P["name"]}}
+@app.post("/api/passkey/register")
+def pk_register(b: PkReg, request: Request, x_token: str = Header(None)):
+    from cryptography.hazmat.primitives.asymmetric import ec, rsa
+    from cryptography.hazmat.primitives.serialization import load_der_public_key
+    mob, P = who(x_token); origin, rp = site(request); ch = ticket_challenge(b.ticket, mob, "reg")
+    try:
+        cd, ad, cred, key = b64u(b.client_data), b64u(b.auth_data), b64u(b.id), load_der_public_key(b64u(b.public_key))
+        n = int.from_bytes(ad[53:55], "big") if len(ad) >= 55 else -1          # the new key's id, inside the signed-by-device data
+        ok = bool(ch and client_ok(cd, "webauthn.create", ch, origin) and auth_ok(ad, rp) and ad[32] & 0x40 and ad[55:55 + n] == cred and
+                  ((b.alg == -7 and isinstance(key, ec.EllipticCurvePublicKey) and key.curve.name == "secp256r1") or (b.alg == -257 and isinstance(key, rsa.RSAPublicKey))))
+    except Exception: ok = False
+    if not ok: raise HTTPException(400, "Fingerprint or face set-up could not be checked. Your PIN still works.")
+    with closing(db()) as c:
+        c.execute("insert or replace into passkeys values(?,?,?,?,?,?)", (b64e(cred), mob, b64e(b64u(b.public_key)), b.alg, int.from_bytes(ad[33:37], "big"), now()))
+        audit(c, P["id"], "passkey_add")
+    return {"ok": True, "bio": True, "carry": export_state(mob)}
+@app.post("/api/passkey/remove")
+def pk_remove(x_token: str = Header(None)):
+    mob, P = who(x_token)
+    with closing(db()) as c: c.execute("delete from passkeys where mobile=?", (mob,)); audit(c, P["id"], "passkey_remove")
+    return {"ok": True, "bio": False, "carry": export_state(mob)}
+@app.post("/api/pay/passkey_options")
+def pay_passkey_options(b: Canc, request: Request, x_token: str = Header(None)):
+    mob, P = who(x_token); ids = passkey_ids(mob)
+    with closing(db()) as c: p = c.execute("select status, expires_at from pending_transfers where id=? and profile_id=?", (b.pending_id, P["id"])).fetchone()
+    if not ids or not p or p["status"] != "pending" or p["expires_at"] < now(): raise HTTPException(400, "Please use your PIN for this payment.")
+    _, rp = site(request); ch, tk = ticket(mob, "pay:" + b.pending_id, ttl=120)
+    return {"challenge": ch, "ticket": tk, "rp_id": rp, "allow": ids}
+def passkey_signed(mob, b, request):
+    """True only if one of this user's passkeys signed this payment's challenge, on this site, after a fingerprint/face check."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec, padding
+    from cryptography.hazmat.primitives.serialization import load_der_public_key
+    origin, rp = site(request); ch = ticket_challenge(b.ticket, mob, "pay:" + b.pending_id)
+    try:
+        cred = b64e(b64u(b.id))
+        with closing(db()) as c: k = c.execute("select * from passkeys where cred_id=? and mobile=?", (cred, mob)).fetchone()
+        cd, ad, sig = b64u(b.client_data), b64u(b.auth_data), b64u(b.signature)
+        if not (k and ch and client_ok(cd, "webauthn.get", ch, origin) and auth_ok(ad, rp)): return False
+        key, data = load_der_public_key(b64u(k["pubkey"])), ad + hashlib.sha256(cd).digest()
+        if k["alg"] == -7: key.verify(sig, data, ec.ECDSA(hashes.SHA256()))
+        else: key.verify(sig, data, padding.PKCS1v15(), hashes.SHA256())
+        count = int.from_bytes(ad[33:37], "big")
+        if count and k["sign_count"] and count <= k["sign_count"]: return False      # a copied key: its counter went backwards
+        with closing(db()) as c: c.execute("update passkeys set sign_count=? where cred_id=?", (count, cred))
+        return True
+    except Exception: return False
+@app.post("/api/pay/confirm_passkey")
+def pay_confirm_passkey(b: PkPay, request: Request, x_token: str = Header(None)):
+    mob, P = who(x_token); s = sess(P)
+    if not passkey_signed(mob, b, request): raise HTTPException(400, "Fingerprint or face approval could not be checked. Please type your PIN.")
+    r = confirm_transfer(P, b.pending_id, None, approved=True); s.update(state="IDLE", pend=None, contact=None, amt=None)
+    return out(s, P, result_say(P, r, P["lang"]), ok=r["key"] == "success", result=r["key"])
 @app.post("/api/turn")
 def turn(b: Turn, x_token: str = Header(None)):
     _, P = who(x_token); s = sess(P); s["lang"] = P["lang"]
@@ -751,14 +1136,17 @@ def pay_status(pending_id: str, x_token: str = Header(None)):
     _, P = who(x_token)
     with closing(db()) as c: p = c.execute("select status, amount from pending_transfers where id=? and profile_id=?", (pending_id, P["id"])).fetchone()
     if not p: return {"status": "missing", "say": t("missing", P["lang"])}
+    if p["status"] == "processing":                    # UPI had not answered: ask it now, then report
+        confirm_transfer(P, pending_id, None)
+        with closing(db()) as c: p = c.execute("select status, amount from pending_transfers where id=?", (pending_id,)).fetchone()
     say = history(P, P["lang"], status_only=True)
     return {"status": p["status"], "say": say, "say_en": EN_OF.get(say)}
 @app.get("/api/history")
 def hist(x_token: str = Header(None)):
     _, P = who(x_token)
     with closing(db()) as c:
-        rows = c.execute("""select p.id, p.amount, p.status, ct.name, p.created from pending_transfers p join contacts ct on ct.id=p.contact_id
-            where p.profile_id=? and p.status!='pending' order by p.created desc limit 10""", (P["id"],)).fetchall()
+        rows = c.execute("""select p.id, p.amount, p.status, ct.name, p.created, t.rrn from pending_transfers p join contacts ct on ct.id=p.contact_id
+            left join transfers t on t.pending_id=p.id where p.profile_id=? and p.status!='pending' order by p.created desc limit 10""", (P["id"],)).fetchall()
     return {"items": [dict(r) for r in rows], "say": history(P, P["lang"])}
 # ---------- speech: OpenAI Whisper (speech to text) and OpenAI voice (text to speech), keys stay on the server ----------
 OPENAI_URL = "https://api.openai.com/v1"

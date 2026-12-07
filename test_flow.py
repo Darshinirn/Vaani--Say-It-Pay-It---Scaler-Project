@@ -8,7 +8,7 @@ import app as vaani
 
 c = TestClient(vaani.app)
 @pytest.fixture(autouse=True)
-def fresh(): c.post("/api/reset"); vaani.EXPIRY = 300
+def fresh(): c.post("/api/reset"); vaani.EXPIRY = 300; vaani.PAYEES.clear()
 
 def login(mob="9000000001", reg=True, lang="en", pin="2468", acct=0, emerg=True):
     r = c.post("/api/auth/verify", json={"mobile": mob, "otp": "1234"}).json(); h = {"x-token": r["token"]}
@@ -290,3 +290,234 @@ def test_a_new_user_is_welcomed_not_welcomed_back():
     r = c.post("/api/turn", json={"start": True, "first": True}, headers=h).json()
     assert "വാണിയിലേക്ക് സ്വാഗതം" in r["say"] and r["say_en"].startswith("Welcome to Vaani")
     assert "വീണ്ടും സ്വാഗതം" in c.post("/api/turn", json={"start": True}, headers=h).json()["say"]
+
+
+# ---------- the user's own phone contacts ----------
+def add_mine(h, items): return c.post("/api/contacts/mine", json={"contacts": items}, headers=h).json()
+PHONE = [{"name": "Amma", "tel": ["+91 98470 12345"]}, {"name": "Priya Chechi", "tel": ["094470 55555"]},
+         {"name": "ജോസഫ് ചേട്ടൻ", "tel": ["9846 222 333"]}, {"name": "No Number", "tel": []}, {"name": "Landline", "tel": ["0484 2345678"]}]
+
+def test_phone_contacts_are_searched_first_and_can_be_paid():
+    h = login(); r = add_mine(h, PHONE)
+    assert (r["added"], r["skipped"], r["total"]) == (3, 2, 3)               # no number / not a mobile: skipped
+    assert me(h)["my_contacts"] == 3
+    r = say(h, "Send 300 rupees to Amma"); assert "in your phone contacts" in r["say"] and "2345" in r["say"], r["say"]
+    r = say(h, "yes"); assert r["needs_pin"]; r = pay(h, r["pending"]["id"], "2468"); assert r["ok"] and "Amma" in r["say"], r["say"]
+    r = say(h, "Priya-kku 100 roopa ayakkanam"); assert "Priya Chechi" in r["say"] and "phone contacts" in r["say"], r["say"]   # not the 3 demo Priyas
+    say(h, "no")
+    assert "Ashok Kumar" in say(h, "Send 50 rupees to Ashok Kumar")["say"]   # the demo directory still works
+    say(h, "no")
+    assert "phone contacts or in the demo directory" in say(h, "Send 50 rupees to Zzyzx Qwerty")["say"]
+
+def test_a_name_said_in_malayalam_finds_a_contact_saved_in_english_and_back():
+    h = login(lang="ml"); add_mine(h, PHONE)
+    r = say(h, "അമ്മയ്ക്ക് 200 രൂപ അയക്കൂ"); assert "Amma" in r["say"] and "2345" in r["say"], r["say"]
+    say(h, "വേണ്ട")
+    r = say(h, "Joseph chettanu 100 rupees ayakkanam"); assert "ജോസഫ് ചേട്ടൻ" in r["say"], r["say"]
+
+def test_nobody_can_pay_or_find_someone_elses_phone_contacts():
+    h1 = login(); add_mine(h1, PHONE); amma = [x for x in c.get("/api/contacts/mine", headers=h1).json()["items"] if x["name"] == "Amma"][0]
+    h2 = login(mob="9000000002")
+    r = c.post("/api/pay/prepare", json={"contact_id": amma["id"], "amount": 10}, headers=h2).json(); assert not r["needs_pin"] and "not available" in r["say"]
+    assert all(not x["mine"] for x in c.get("/api/contacts/search?q=Amma", headers=h2).json()["results"])
+    assert "Amma" not in say(h2, "Send 300 rupees to Amma")["say"]
+
+def test_forgetting_phone_contacts_removes_their_numbers():
+    h = login(); add_mine(h, PHONE); assert c.post("/api/contacts/mine/clear", headers=h).json()["total"] == 0
+    with vaani.closing(vaani.db()) as d: assert d.execute("select count(*) from contacts where owner='9000000001' and mobile!=''").fetchone()[0] == 0
+    r = say(h, "Send 100 rupees to Amma"); assert "phone contacts" not in r["say"]
+
+def test_phone_contacts_and_passkeys_survive_switching_server_copies():
+    h = login(); r = add_mine(h, PHONE); h["x-carry"] = r["carry"]; key, cred, r = enroll(h); h["x-carry"] = r.json()["carry"]
+    new_server(); r = say(h, "Send 300 rupees to Amma"); assert "phone contacts" in r["say"], r["say"]; h["x-carry"] = r["carry"]
+    new_server(); r = say(h, "yes"); assert r["needs_pin"] and "fingerprint" in r["say"]; h["x-carry"] = r["carry"]
+    new_server(); r = approve(h, r["pending"]["id"], key, cred); assert r.status_code == 200 and r.json()["ok"], r.text
+
+# ---------- fingerprint or face (a software passkey that signs exactly like a phone) ----------
+ORIGIN, RP = "http://testserver", "testserver"
+def b64e(b):
+    import base64; return base64.urlsafe_b64encode(b).decode().rstrip("=")
+def authdata(flags, count, cred=None, rp=RP):
+    import hashlib
+    ad = hashlib.sha256(rp.encode()).digest() + bytes([flags]) + count.to_bytes(4, "big")
+    return ad + (b"\0" * 16 + len(cred).to_bytes(2, "big") + cred + b"\xa0" if cred else b"")
+def enroll(h, alg=-7, origin=ORIGIN, flags=0x45):
+    import json
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    o = c.post("/api/passkey/options", headers=h).json(); key = ec.generate_private_key(ec.SECP256R1()); cred = os.urandom(16)
+    cd = json.dumps({"type": "webauthn.create", "challenge": o["challenge"], "origin": origin}).encode()
+    spki = key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    r = c.post("/api/passkey/register", json={"ticket": o["ticket"], "id": b64e(cred), "client_data": b64e(cd), "auth_data": b64e(authdata(flags, 0, cred)),
+                                              "public_key": b64e(spki), "alg": alg}, headers=h)
+    return key, cred, r
+def approve(h, pid, key, cred, count=1, origin=ORIGIN, flags=0x05, rp=RP, ticket_for=None):
+    import hashlib, json
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    o = c.post("/api/pay/passkey_options", json={"pending_id": ticket_for or pid}, headers=h).json()
+    cd = json.dumps({"type": "webauthn.get", "challenge": o["challenge"], "origin": origin}).encode(); ad = authdata(flags, count, rp=rp)
+    sig = key.sign(ad + hashlib.sha256(cd).digest(), ec.ECDSA(hashes.SHA256()))
+    return c.post("/api/pay/confirm_passkey", json={"pending_id": pid, "ticket": o["ticket"], "id": b64e(cred), "client_data": b64e(cd),
+                                                    "auth_data": b64e(ad), "signature": b64e(sig)}, headers=h)
+
+def test_fingerprint_approves_a_payment_and_the_pin_still_works():
+    h = login(); assert not me(h)["bio"]
+    key, cred, r = enroll(h); assert r.status_code == 200 and me(h)["bio"], r.text
+    pend = start_pay(h); r = approve(h, pend, key, cred); assert r.status_code == 200, r.text
+    r = r.json(); assert r["ok"] and "12,038" in r["say"] and me(h)["balance"] == 12038
+    assert c.post("/api/pay/passkey_options", json={"pending_id": pend}, headers=h).status_code == 400   # paid: nothing left to approve
+    pend = start_pay(h); assert pay(h, pend, "2468")["ok"] and me(h)["balance"] == 11626                # the PIN still works
+    assert c.post("/api/passkey/remove", headers=h).json()["bio"] is False and not me(h)["bio"]
+    say(h, "Send 412 rupees to Ashok Kumar"); assert "fingerprint" not in say(h, "yes")["say"]
+
+def test_fingerprint_approval_refuses_anything_not_signed_properly():
+    from cryptography.hazmat.primitives.asymmetric import ec
+    h = login(); key, cred, _ = enroll(h); pend = start_pay(h)
+    assert approve(h, pend, ec.generate_private_key(ec.SECP256R1()), cred).status_code == 400   # signed by a key that is not this user's
+    assert approve(h, pend, key, cred, origin="https://evil.example").status_code == 400        # signed on another website
+    assert approve(h, pend, key, cred, rp="evil.example").status_code == 400
+    assert approve(h, pend, key, cred, flags=0x01).status_code == 400                           # no fingerprint, face or device-lock check
+    assert approve(h, "another-payment", key, cred, ticket_for=pend).status_code == 400          # a challenge only approves its own payment
+    assert me(h)["balance"] == 12450                                                            # nothing was sent
+    assert approve(h, pend, key, cred, count=5).status_code == 200
+    pend = start_pay(h); assert approve(h, pend, key, cred, count=3).status_code == 400         # the key's counter went backwards: a copy
+    assert approve(h, pend, key, cred, count=6).status_code == 200
+    h2 = login(mob="9000000002")
+    assert enroll(h2, origin="https://evil.example")[2].status_code == 400
+    assert enroll(h2, flags=0x41)[2].status_code == 400                                         # set up without a fingerprint/face check
+    assert not me(h2)["bio"]
+
+def test_an_older_database_is_upgraded_in_place():
+    path = os.path.join(tempfile.mkdtemp(), "old.db"); d = sqlite3.connect(path)
+    d.executescript("""create table accounts(id text primary key);
+      create table contacts(id integer primary key, name text, category text, city text, mobile text unique, account_id text references accounts(id), active integer default 1);
+      create table pending_transfers(id text primary key, contact_id integer references contacts(id));
+      insert into accounts values('c1'); insert into contacts values(1,'Ashok Kumar','Person','Kochi','9847112233','c1',1); insert into pending_transfers values('p1',1);""")
+    vaani.migrate(d)
+    assert "owner" in [r[1] for r in d.execute("pragma table_info(contacts)")]
+    assert d.execute("select c.name from contacts c join pending_transfers p on p.contact_id=c.id").fetchone()[0] == "Ashok Kumar"
+    d.execute("insert into contacts(id,name,mobile,owner) values(2,'Ashok (my phone)','9847112233','9000000001')")   # same number: now allowed
+    d.close()
+
+# ---------- UPI: pay a mobile number, hear the name registered at the bank (upi.py) ----------
+import re
+import httpx
+upi = vaani.upi
+def ledger():
+    with vaani.closing(vaani.db()) as d: return tuple(d.execute("select count(*), coalesce(sum(delta),0) from ledger_entries").fetchone())
+def rrn_of(pend):
+    with vaani.closing(vaani.db()) as d: return d.execute("select rrn from transfers where pending_id=?", (pend,)).fetchone()[0]
+
+def test_a_spoken_mobile_number_is_paid_after_hearing_the_name_at_the_bank():
+    h = login()
+    for said in ("Send 500 rupees to 98476 54321", "send 500 to +91 98476-54321", "send 500 rupees to nine eight four seven six five four three two one"):
+        r = say(h, said); assert "Number ending 4321 is on UPI as Priya Nair, Kochi" in r["say"], (said, r["say"]); say(h, "cancel")
+    say(h, "Send 500 rupees to 98476 54321"); r = say(h, "yes"); assert r["needs_pin"] and "500 rupees" in r["say"] and "Priya Nair" in r["say"], r["say"]
+    pend = r["pending"]["id"]; r = pay(h, pend, "2468")
+    assert r["ok"] and "500 rupees to Priya Nair was successful" in r["say"] and "11,950" in r["say"], r["say"]
+    rrn = rrn_of(pend); assert re.fullmatch(r"\d{12}", rrn) and f"UPI reference number ends in {rrn[-4:]}" in r["say"], (rrn, r["say"])
+    assert c.get("/api/history", headers=h).json()["items"][0]["rrn"] == rrn and ledger() == (2, 0)
+    m = login(mob="9000000002", lang="ml"); r = say(m, "98476 54321-ന് 200 രൂപ അയക്കണം")
+    assert "യുപിഐയിൽ" in r["say"] and "on UPI as Priya Nair" in r["say_en"], r
+
+def test_a_new_number_is_looked_up_on_upi_and_kept_as_a_payee():
+    h = login()
+    r = say(h, "Send 100 rupees to 6000000001"); assert "Number ending 0001 is on UPI as Test Payee Success" in r["say"], r["say"]
+    r = say(h, "yes"); r = pay(h, r["pending"]["id"], "2468"); assert r["ok"] and "UPI reference number ends in" in r["say"], r["say"]
+    assert me(h)["my_contacts"] == 1
+    r = say(h, "Send 50 rupees to Test Payee Success"); assert "on UPI as Test Payee Success" in r["say"], r["say"]; say(h, "cancel")
+    r = say(h, "send 100 rupees to 9123456780"); assert "no name is registered" in r["say"] and not r["pending"], r["say"]
+    assert "your own number" in say(h, "send 100 rupees to 9000000001")["say"]
+    r = c.get("/api/upi/resolve?handle=98476 54321", headers=h).json(); assert r["found"] and r["name"] == "Priya Nair" and r["vpa"] == "9847654321@vaani"
+    assert c.get("/api/upi/resolve?handle=hello", headers=h).status_code == 400
+    r = c.get("/api/contacts/search?q=6000000002", headers=h).json(); assert r["results"][0]["name"] == "Test Payee Declined" and r["results"][0]["where"] == "on UPI"
+
+def test_a_declined_upi_payment_moves_nothing_and_a_pending_one_settles_once():
+    h = login()
+    say(h, "Send 100 rupees to 6000000002"); pend = say(h, "yes")["pending"]["id"]
+    r = pay(h, pend, "2468"); assert not r["ok"] and r["result"] == "declined" and "receiving bank did not accept it" in r["say"], r["say"]
+    assert me(h)["balance"] == 12450 and ledger() == (0, 0) and "failed" in say(h, "check payment status")["say"]
+    say(h, "Send 200 rupees to 6000000003"); pend = say(h, "yes")["pending"]["id"]
+    r = pay(h, pend, "2468"); assert r["result"] == "processing" and "not be sent twice" in r["say"] and me(h)["balance"] == 12450, r["say"]
+    assert "waiting for the bank" in c.get("/api/history", headers=h).json()["say"]
+    assert c.get(f"/api/pay/status?pending_id={pend}", headers=h).json()["status"] == "success"      # asking settles it
+    assert me(h)["balance"] == 12250 and ledger() == (2, 0)
+    assert pay(h, pend, "2468")["ok"] and me(h)["balance"] == 12250 and ledger() == (2, 0)              # asked again: paid once
+
+def test_a_phone_contact_is_checked_against_the_name_at_the_bank():
+    h = login(); add_mine(h, [{"name": "Electricity Office", "tel": ["98476 54321"]}, {"name": "Priya Chechi", "tel": ["9846510987"]}, PHONE[0]])
+    r = say(h, "Send 300 rupees to Electricity Office")
+    assert "saved as Electricity Office, but on UPI it is registered to Priya Nair" in r["say"], r["say"]; say(h, "cancel")
+    r = say(h, "Send 300 rupees to Priya Chechi"); assert "registered to Priya Menon" in r["say"] and "Please check" not in r["say"], r["say"]; say(h, "cancel")
+    r = say(h, "Send 300 rupees to Amma"); assert "in your phone contacts" in r["say"] and "UPI" not in r["say"], r["say"]   # no name at the bank: own words only
+    r = say(h, "yes"); assert pay(h, r["pending"]["id"], "2468")["ok"]                                  # the sandbox still pays it
+
+def test_any_upi_rail_plugs_in_by_subclassing(monkeypatch):
+    calls = []
+    class BankRail(upi.UPIRail):                       # what a bank or PSP integration looks like: three methods
+        key, label = "bank", "Test bank UPI"
+        def resolve(self, handle):
+            calls.append(("resolve", handle)); return upi.Payee(handle, "ravi@testbank", "RAVI KUMAR", "Test Bank") if handle == "9811111111" else None
+        def pay(self, order): calls.append(("pay", order.payee.vpa, order.amount)); return upi.PayResult(upi.SUCCESS, "612345678901", "00")
+        def status(self, txn_id): raise AssertionError("not needed")
+    monkeypatch.setattr(vaani, "RAIL", BankRail()); h = login()
+    assert me(h)["upi"]["label"] == "Test bank UPI"
+    r = say(h, "send 250 rupees to 98111 11111"); assert "on UPI as RAVI KUMAR" in r["say"], r["say"]
+    r = pay(h, say(h, "yes")["pending"]["id"], "2468"); assert r["ok"] and "ends in 8901" in r["say"] and ("pay", "ravi@testbank", 250) in calls, r["say"]
+    assert "not on UPI" in say(h, "send 100 rupees to 9822222222")["say"]
+
+def test_when_upi_does_not_answer_nothing_is_sent_twice(monkeypatch):
+    sent = []
+    class Flaky(upi.SandboxUPI):
+        def pay(self, order): sent.append(order.txn_id); raise upi.UPIError("timeout")
+    monkeypatch.setattr(vaani, "RAIL", Flaky(vaani.RAIL.registry)); h = login(); pend = start_pay(h)
+    r = pay(h, pend, "2468"); assert r["result"] == "processing" and me(h)["balance"] == 12450, r["say"]
+    assert pay(h, pend, "2468")["ok"] and sent == [pend] and me(h)["balance"] == 12038 and ledger() == (2, 0)   # the retry asks, it does not pay
+    class Down(upi.SandboxUPI):
+        def resolve(self, handle): raise upi.UPIError("down")
+    monkeypatch.setattr(vaani, "RAIL", Down()); vaani.PAYEES.clear()
+    assert "could not reach UPI" in say(h, "send 100 rupees to 6000000001")["say"]
+    say(h, "cancel"); pend = start_pay(h); r = pay(h, pend, "2468"); assert not r["ok"] and "could not reach UPI" in r["say"] and me(h)["balance"] == 12038
+
+def test_upi_payees_and_references_survive_switching_server_copies():
+    h = login(); r = say(h, "Send 100 rupees to 6000000001"); h["x-carry"] = r["carry"]
+    new_server(); r = say(h, "yes"); assert r["needs_pin"], r["say"]; h["x-carry"] = r["carry"]; pend = r["pending"]["id"]
+    new_server(); r = pay(h, pend, "2468"); assert r["ok"], r["say"]; h["x-carry"] = r["carry"]; rrn = rrn_of(pend)
+    new_server(); assert me(h)["balance"] == 12350 and rrn_of(pend) == rrn and ledger() == (2, 0)
+    assert "on UPI as Test Payee Success" in say(h, "Send 5 rupees to Test Payee Success")["say"]
+
+def test_cashfree_adapter_speaks_cashfree_payouts_v2():
+    import json as js
+    seen = []
+    def handler(req):
+        body = js.loads(req.content or b"{}"); seen.append((req.method, req.url.path, dict(req.url.params), body, req.headers.get("x-client-id"), req.headers.get("x-api-version")))
+        if req.url.path.endswith("/validatePayout"):
+            ok = body.get("vpa") == "success@upi" or body.get("phone") == "9999999999"
+            return httpx.Response(200, json={"transfer_token": "t" if ok else "", "vpa": "success@upi" if ok else body.get("vpa", ""),
+                                             "account_status": "VALID" if ok else "INVALID", **({"name_at_bank": "JOHN SNOW"} if ok else {})})
+        if req.method == "POST":
+            if body["transfer_id"].endswith("dup"): return httpx.Response(409, json={"message": "transfer_id already exists"})
+            ok = body["beneficiary_details"]["beneficiary_instrument_details"]["vpa"] == "success@upi"
+            return httpx.Response(200, json={"transfer_id": body["transfer_id"], "status": "SUCCESS" if ok else "FAILED",
+                                             "status_code": "COMPLETED" if ok else "INVALID_BENE_VPA", "transfer_utr": "1732088013492889" if ok else None})
+        return httpx.Response(200, json={"status": "PENDING", "status_code": "SENT_TO_BANK", "transfer_utr": "TESTR92023012200543116"})
+    rail = upi.CashfreeUPI("id", "secret", http=httpx.Client(transport=httpx.MockTransport(handler)))
+    p = rail.resolve("9999999999"); assert p.name == "JOHN SNOW" and p.vpa == "success@upi"
+    assert rail.resolve("invalid@upi") is None and rail.resolve("not a handle") is None
+    r = rail.pay(upi.PayOrder("abc123", "x@vaani", p, 100)); assert r.status == upi.SUCCESS and r.rrn == "1732088013492889"
+    assert rail.pay(upi.PayOrder("abc124", "x@vaani", upi.Payee("x", "failure@upi", "Someone"), 100)).status == upi.FAILED
+    assert rail.pay(upi.PayOrder("dup", "x@vaani", p, 100)).status == upi.PENDING           # sent before: it asks, never pays twice
+    method, path, _, body, cid, ver = seen[2]
+    assert (method, path, cid, ver) == ("POST", "/payout/transfers", "id", "2024-01-01"), seen[2]
+    assert body["transfer_id"] == "VAANI_abc123" and body["transfer_amount"] == 100.0 and body["transfer_mode"] == "upi"
+    assert seen[-1][:3] == ("GET", "/payout/transfers", {"transfer_id": "VAANI_dup"})
+    with pytest.raises(upi.UPIError): upi.CashfreeUPI("i", "s", http=httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(503)))).status("x")
+    assert upi.make_rail(env={"VAANI_UPI_RAIL": "cashfree"}).key == "sandbox"                # no keys: the sandbox, never a crash
+    assert upi.make_rail(env={"VAANI_UPI_RAIL": "cashfree", "CASHFREE_CLIENT_ID": "a", "CASHFREE_CLIENT_SECRET": "b"}).key == "cashfree"
+    with pytest.raises(NotImplementedError): upi.NPCIUPI().pay(None)
+
+def test_older_databases_get_upi_reference_numbers():
+    path = os.path.join(tempfile.mkdtemp(), "old2.db"); d = sqlite3.connect(path)
+    d.executescript("create table transfers(id text primary key, pending_id text, from_account text, to_account text, amount integer, status text, created real);")
+    vaani.migrate(d); assert "rrn" in [r[1] for r in d.execute("pragma table_info(transfers)")]; d.close()

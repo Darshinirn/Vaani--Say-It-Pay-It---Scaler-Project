@@ -28,7 +28,7 @@ To turn on Whisper (more accurate Malayalam speech recognition) and the server v
 cp .env.example .env        # then put your key in OPENAI_API_KEY=
 docker compose up --build
 ```
-Without a key the home screen says "Voice recognition: browser" and Vaani uses the browser's own speech.
+Without a key the line at the bottom of the home screen says "Voice recognition: browser" and Vaani uses the browser's own speech.
 With a key it says "Voice recognition: Whisper".
 
 ## Set up on any device
@@ -70,13 +70,35 @@ On this device the login is remembered for a day, so a returning user goes strai
 To change the language later, open **Settings**, or say "change language to Malayalam".
 
 ## Home screen
-Big talk button · **Your balance** card · **Recent payments** with status (Successful, Failed, Cancelled, Expired,
-Waiting for the bank) and the UPI reference number · **My contacts** · quick bar: Balance, Recent, Send money, Help ·
-on-screen **Yes / No** and **1 2 3** buttons when Vaani asks a question · "Pay without speaking" · Settings (languages,
-voice speed, **how long Vaani waits after you stop talking**, hands-free, fingerprint or face).
+Built around the conversation, in large type for low vision. The first screen is Vaani talking:
+- **What Vaani says**, written large, with what she heard you say under it ("You said: …").
+- **The thing she is talking about**, shown under her words while she says it:
+  - the **person you are about to pay**: their name at the bank, mobile ending, UPI ID and the amount. If your phone
+    contact says otherwise, a warning reads "Saved in your phone as Electricity Office, but at the bank this number belongs
+    to Priya Nair";
+  - your **balance card** (account, last four digits, your name and UPI ID);
+  - your **last three payments**;
+  - the **receipt** after every payment UPI answers: Paid, Declined by the bank, or Waiting for the bank, with the amount,
+    who was paid (their name at the bank and UPI ID), the account it came from and the 12-digit UPI reference.
+- **Yes / No** and **1 2 3** buttons when Vaani asks a question.
+- **"You can say"**: phrases to try, in English or Manglish. Tapping one is the same as saying it.
+- **A dock at the bottom**: the big **mic button** in the middle (it shows Listening, Thinking or Speaking), with Balance,
+  Recent, Send and Help on either side. Send makes Vaani ask "Who should I send it to?". If Vaani has asked something,
+  tapping the mic answers it; otherwise it starts a new conversation.
+
+Below the first screen: **Recent payments** with status and UPI reference, **Pay again** (tap a person, then say the
+amount), **My contacts**, "Pay without speaking" and "Try phrases without a microphone". **Settings** (top right):
+languages, voice speed, **how long Vaani waits after you stop talking**, hands-free, fingerprint or face.
+
+Opening the app again starts a fresh conversation: a question left unanswered last time ("Do you want to send money to
+Priya Nair?") is closed, so a "yes" to the greeting cannot confirm an old payment.
+
+The digits Vaani reads aloud are the bold ones on screen: she says "reference ends in 0214" and the receipt shows
+6310 4328 **0214**; the same goes for "account ending 5744" and "number ending 4321". The PIN keypad shows who you are
+paying, how much, and from which account, above four boxes for the digits.
 
 **"Hey Vaani":** after its greeting Vaani listens once; if nobody speaks, it waits quietly for "Hey Vaani" (the home
-screen shows "Say “Hey Vaani” to start", with a 🎙 while it is listening). Say "Hey Vaani" and it answers "Yes, how can I help?",
+screen shows "Say “Hey Vaani” to start", with a green dot while it is listening). Say "Hey Vaani" and it answers "Yes, how can I help?",
 or say the whole request in one breath. It also hears "Vaani", "Hi Vaani" and "ഹേ വാണി". "Thank you", "that's all", "nanni"
 or "mathi" end the conversation and Vaani goes back to waiting (never in the middle of a payment). Settings → Hands-free
 turns this off; then the big button starts each conversation.
@@ -133,7 +155,7 @@ clear answer, the payment waits and is asked about later: it is never sent twice
 There is no public NPCI sandbox: UPI access goes through a sponsor bank or a payment company. Plugging one in is one
 subclass of `UPIRail` (three methods); the conversation, the page and the ledger do not change. With real money, the payer
 also types their **UPI PIN** in NPCI's own secure screen; Vaani's voice confirmation and fingerprint stay as the app's own
-check before it. If a rail cannot start (for example, missing keys), Vaani falls back to the sandbox and the home screen says
+check before it. If a rail cannot start (for example, missing keys), Vaani falls back to the sandbox and the line at the bottom of the home screen says
 which one is in use ("Payments: Vaani UPI sandbox").
 
 ## Your phone contacts
@@ -191,7 +213,7 @@ Model names can change over time: change the variables, not the code.
 | It hears me wrong | Check the "You said" line. In Settings, set "I will speak in" to the language you actually speak. Use the Yes / No buttons if needed. |
 | It stops listening too early or waits too long | Settings → "Wait after I stop talking": Short / Normal / Long. You can also tap the big button when you finish. |
 | "Please log in again" | The login expired (after 24 hours) or the server's `VAANI_SECRET` changed. Log in again with code `1234`; your account comes back. |
-| "Hey Vaani" does nothing | Keep the Vaani page open and in front, and look for the 🎙 on the home screen. Check that Settings → Hands-free is on. Tapping the big button always works. |
+| "Hey Vaani" does nothing | Keep the Vaani page open and in front, and look for the green dot next to "Say “Hey Vaani” to start" at the top of the conversation. Check that Settings → Hands-free is on. Tapping the big button always works. |
 | It says yes to the wrong person | It cannot: naming someone else while Vaani asks "Do you want to send money to this person?" starts a new recipient check. |
 | No "Add from phone contacts" button | The phone's contact picker exists only in Chrome on Android. Elsewhere, use "Add a contact by hand". |
 | Vaani never offers fingerprint or face | The device has no fingerprint, face or Windows Hello lock set up, or the page is open on `http://127.0.0.1`: use `http://localhost:8000` or an `https://` link. |
@@ -199,7 +221,7 @@ Model names can change over time: change the variables, not the code.
 
 ## Tests
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q      # 95 tests
+pip install -r requirements-dev.txt && python -m pytest -q      # 98 tests
 ```
 They cover the 14 acceptance scenarios (sign-up, login, balance from the database, contact search, the Rs 412 transfer, both balances,
 history, insufficient balance, wrong PIN and lockout, ambiguous recipient, cancellation, no double debit, manual fallback),

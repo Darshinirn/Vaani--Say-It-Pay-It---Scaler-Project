@@ -598,6 +598,7 @@ def nf(P): return "notfound_mine" if MINE.get(P["mobile"]) else "notfound"
 # ---------- UPI: who a number belongs to, and the rail that moves the money (upi.py) ----------
 RAIL = upi.make_rail(registry=lambda m: DIR_MOB[m]["name"] if m in DIR_MOB else None)   # the sandbox knows the directory's names
 PAYEES = {}
+def payer_vpa(P): return f"{P['mobile']}@vaani"   # the user's own UPI ID: the one their payments are sent from
 def lookup(handle):
     """The rail's answer for a mobile number or UPI ID (a Payee, or None: not on UPI), kept 10 minutes. Raises upi.UPIError."""
     hit = PAYEES.get(handle)
@@ -701,7 +702,7 @@ def authorize(P, pend_id, pin, approved):
         if not payee: return end("failed", "notupi")
         c.execute("update pending_transfers set status='processing' where id=?", (pend_id,))
         audit(c, P["id"], "upi_pay", f"{pend_id} {RAIL.key} {payee.vpa}"); c.execute("commit")
-        return {"key": "go", "order": upi.PayOrder(pend_id, f"{P['mobile']}@vaani", payee, pend["amount"])}
+        return {"key": "go", "order": upi.PayOrder(pend_id, payer_vpa(P), payee, pend["amount"])}
     except Exception as e:
         try: c.execute("rollback")
         except Exception: pass
@@ -743,8 +744,21 @@ def settle_processing(P):   # payments UPI had not answered yet: ask again (befo
     with closing(db()) as c: ids = [r[0] for r in c.execute("select id from pending_transfers where profile_id=? and status='processing'", (P["id"],))]
     for pid in ids: confirm_transfer(P, pid, None)
 
+def receipt(P, r, pend_id):
+    """What the receipt shows after a payment: the amount, who was paid (their name at the bank), both UPI IDs, the UPI
+    reference and the account it came from. Only for a payment UPI answered (paid or declined) or is still answering."""
+    if r["key"] not in ("success", "declined", "processing"): return None
+    with closing(db()) as c:
+        p = c.execute("""select p.amount, p.status, ct.name, ct.mobile, ct.owner, a.label, a.acct_no from pending_transfers p
+            join contacts ct on ct.id=p.contact_id join accounts a on a.id=p.from_account where p.id=? and p.profile_id=?""", (pend_id, P["id"])).fetchone()
+        if not p: return None
+        rrn = rrn_of(c, pend_id)
+    hit = PAYEES.get(p["mobile"]); payee = hit[1] if hit else None
+    return {"status": r["key"], "amount": p["amount"], "to": paid_name(dict(p, mine=0)), "to_vpa": payee.vpa if payee else "",
+            "bank": payee.bank if payee else "", "rrn": rrn, "from": p["label"], "masked": mask(p["acct_no"]), "vpa": payer_vpa(P), "at": now()}
+
 def my_balance(P):
-    with closing(db()) as c: return c.execute("select label,balance from accounts where id=?", (P["primary_account"],)).fetchone()
+    with closing(db()) as c: return c.execute("select label,balance,acct_no from accounts where id=?", (P["primary_account"],)).fetchone()
 def result_say(P, r, l):
     k = r["key"]
     if k == "success":
@@ -801,6 +815,16 @@ def payee_step(s, P, text, amt):   # a name, or a mobile number that may be new:
         if not c: s.update(state="IDLE"); return t(why, s["lang"], l=m[-4:])
         found = [c]
     return resolve(s, P, found, amt, num=bool(m))
+
+def payee_card(s):
+    """Who Vaani is about to pay, for the page to show while she asks: the saved name, the name at the bank once UPI has
+    answered, their UPI ID, and the last four digits she reads out. 'differs' flags a phone contact the bank names otherwise."""
+    c = s.get("contact")
+    if s["state"] not in ("VERIFY", "ASK_AMOUNT", "PIN") or not c: return None
+    hit = PAYEES.get(c["mobile"]); p = hit[1] if hit else None
+    bank, mine = (p.name if p else ""), bool(c.get("mine")) and c.get("category") != UPI_CAT
+    return {"name": c["name"], "bank_name": bank, "vpa": p.vpa if p else "", "bank": p.bank if p else "", "last4": c["mobile"][-4:],
+            "city": c.get("city") or "", "mine": mine, "differs": bool(bank) and mine and not same_person(c["name"], bank), "amount": s.get("amt")}
 
 def make_pending(s, P, c, amt):
     err, pend = prepare_transfer(P, c["id"], amt)
@@ -865,16 +889,16 @@ def step(s, P, text, conf):
     sending = sends(low)
     if s["menu"] and not (sending or has(low, BAL + HIST)):       # numbered menu after repeated noise
         s["menu"] = False
-        if w & ORD[0]: return t("bal", l, acct=my_balance(P)["label"], a=f"{my_balance(P)['balance']:,}")
+        if w & ORD[0]: s["show"] = "balance"; return t("bal", l, acct=my_balance(P)["label"], a=f"{my_balance(P)['balance']:,}")
         if w & ORD[1]: s["state"] = "ASK_PAYEE"; return t("askpayee", l)
-        if w & ORD[2]: return history(P, l)
+        if w & ORD[2]: s["show"] = "history"; return history(P, l)
     s["menu"] = False
     if st == "ASK_PAYEE": return payee_step(s, P, text, s["amt"])
     if has(low, EMERG) or (has(low, HELP) and not sending):
         if not P["emerg_name"]: return t("emerg_none", l)
         s["state"] = "HELP_CONFIRM"; return t("emerg_ask", l, n=P["emerg_name"])
-    if has(low, STATUS): settle_processing(P); return history(P, l, status_only=True)
-    if has(low, HIST): return history(P, l)
+    if has(low, STATUS): settle_processing(P); s["show"] = "history"; return history(P, l, status_only=True)
+    if has(low, HIST): s["show"] = "history"; return history(P, l)
     if sending:                                                   # before balance: "500 paisa ayakkanam" is a payment
         found = find(P, text)
         if not found and mobile_in(text): return payee_step(s, P, text, amount(low))
@@ -882,7 +906,7 @@ def step(s, P, text, conf):
             if re.search(r"\bto\b|kku|ക്ക്|inu|ന്", low) or qtok(text) or name_words(text): return t(nf(P), l)
             s.update(state="ASK_PAYEE", amt=amount(low)); return t("askpayee", l)
         return resolve(s, P, found, amount(low), num=bool(mobile_in(text)))
-    if has(low, BAL): b = my_balance(P); return t("bal", l, acct=b["label"], a=f"{b['balance']:,}")
+    if has(low, BAL): b = my_balance(P); s["show"] = "balance"; return t("bal", l, acct=b["label"], a=f"{b['balance']:,}")
     if has(low, ADDC): s["show"] = "contacts"; return t("addc", l)
     if has(low, FIND):
         found = find(P, text)
@@ -955,7 +979,7 @@ def out(s, P, msg, **extra):
     pend = None
     if s["pend"]: pend = {"id": s["pend"], "amount": s["amt"], "to": paid_name(s["contact"])}
     return {"say": msg, "say_en": en, "lang": s["lang"], "state": s["state"], "balance": b["balance"], "account": b["label"], "pending": pend,
-            "needs_pin": s["state"] == "PIN", "bio": has_passkey(P["mobile"]), "end": s.pop("bye", False), "show": s.pop("show", None),
+            "needs_pin": s["state"] == "PIN", "bio": has_passkey(P["mobile"]), "end": s.pop("bye", False), "show": s.pop("show", None), "payee": payee_card(s),
             "carry": export_state(P["mobile"]), **extra}
 
 def valid_mobile(m): return bool(re.fullmatch(r"\d{10}", m or ""))
@@ -1011,7 +1035,7 @@ def settings(b: Settings, x_token: str = Header(None)):
 @app.get("/api/me")
 def me(x_token: str = Header(None)):
     mob, P = who(x_token); b = my_balance(P)
-    return {"name": P["name"], "lang": P["lang"], "speak": P["speak"], "rate": P["rate"], "balance": b["balance"], "account": b["label"], "accounts": accts(mob),
+    return {"name": P["name"], "lang": P["lang"], "speak": P["speak"], "rate": P["rate"], "balance": b["balance"], "account": b["label"], "masked": mask(b["acct_no"]), "vpa": payer_vpa(P), "accounts": accts(mob),
             "limits": {"per_payment": PER_TXN, "per_day": PER_DAY}, "engines": engines(), "bio": has_passkey(mob), "my_contacts": len(MINE.get(mob, [])), "upi": RAIL.describe()}
 @app.get("/api/contacts/search")
 def search(q: str, x_token: str = Header(None)):
@@ -1113,10 +1137,11 @@ def pay_confirm_passkey(b: PkPay, request: Request, x_token: str = Header(None))
     mob, P = who(x_token); s = sess(P)
     if not passkey_signed(mob, b, request): raise HTTPException(400, "Fingerprint or face approval could not be checked. Please type your PIN.")
     r = confirm_transfer(P, b.pending_id, None, approved=True); s.update(state="IDLE", pend=None, contact=None, amt=None)
-    return out(s, P, result_say(P, r, P["lang"]), ok=r["key"] == "success", result=r["key"])
+    return out(s, P, result_say(P, r, P["lang"]), ok=r["key"] == "success", result=r["key"], receipt=receipt(P, r, b.pending_id))
 @app.post("/api/turn")
 def turn(b: Turn, x_token: str = Header(None)):
     _, P = who(x_token); s = sess(P); s["lang"] = P["lang"]
+    if b.start: reset_flow(s)   # "What would you like to do today?" closes any question left from before, so a "yes" now cannot confirm an old payment
     return out(s, P, t("welcome_new" if b.first else "welcome_back", s["lang"], n=P["name"].split()[0]) if b.start else step(s, P, b.text, b.confidence))
 @app.post("/api/pay/prepare")                         # manual (non-voice) path uses the same engine
 def pay_prepare(b: Prep, x_token: str = Header(None)):
@@ -1128,7 +1153,7 @@ def pay_prepare(b: Prep, x_token: str = Header(None)):
 def pay_confirm(b: Conf, x_token: str = Header(None)):
     _, P = who(x_token); s = sess(P); r = confirm_transfer(P, b.pending_id, b.pin); l = P["lang"]
     if r["key"] != "badpin": s.update(state="IDLE", pend=None, contact=None, amt=None)
-    return out(s, P, result_say(P, r, l), ok=r["key"] == "success", result=r["key"])
+    return out(s, P, result_say(P, r, l), ok=r["key"] == "success", result=r["key"], receipt=receipt(P, r, b.pending_id))
 @app.post("/api/pay/cancel")
 def pay_cancel(b: Canc, x_token: str = Header(None)):
     _, P = who(x_token); s = sess(P); cancel_pending(b.pending_id); reset_flow(s)

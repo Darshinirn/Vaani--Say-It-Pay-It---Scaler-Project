@@ -3,92 +3,268 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#DFF1FD">
-<title>Vaani: speak to bank (test money)</title>
+<meta name="theme-color" content="#F6F5F2">
+<title>Vaani: pay over UPI by speaking (test money)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Lexend:wght@500;700&family=Noto+Sans+Malayalam:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Noto+Sans+Malayalam:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{--ink:#102A43;--muted:#3A5472;--sky:#DFF1FD;--sky2:#BFE5FA;--blue:#0B5E94;--pink:#FDEBF4;--pink2:#FFC2DC;--rose:#B0124F;--card:#fff;--line:#BFE5FA;
- --ok:#14532D;--okbg:#E2F6EA;--bad:#8A1C1C;--badbg:#FDE7E7;--gray:#2C4A66;--graybg:#EAF0F6;--amber:#7A4B00;--amberbg:#FFF1D6}
+/* Passbook and bank ink: warm paper neutrals, one ink-blue accent, green only for "paid". Large type for low vision. */
+:root{--bg:#F6F5F2;--card:#FFFFFF;--raised:#EFEDE8;--sunk:#E4E1D9;--line:rgba(23,25,28,.10);--edge:#948F85;--edge2:#CDC8BE;
+ --ink:#17191C;--ink2:#464B53;--ink3:#5F6570;
+ --acc:#0B5E94;--acc-ink:#084A75;--acc-soft:#E3EDF5;
+ --ok:#15703B;--okbg:#E6F3EA;--bad:#B42318;--badbg:#FBECEA;--wait:#7E4F00;--waitbg:#FAF0DC;
+ --rc:12px;--rcard:16px;--rsheet:20px;--ease:cubic-bezier(.22,1,.36,1);
+ --sans:"Atkinson Hyperlegible Next","Noto Sans Malayalam",system-ui,sans-serif;--mono:"Atkinson Hyperlegible Mono","Noto Sans Malayalam",ui-monospace,monospace}
 *{box-sizing:border-box}
-html{scroll-padding-bottom:110px}
-body{margin:0;color:var(--ink);font:400 20px/1.55 "Atkinson Hyperlegible","Noto Sans Malayalam",system-ui,sans-serif;background:linear-gradient(165deg,var(--sky) 0%,#EEF3FC 45%,var(--pink) 100%) fixed;min-height:100vh}
-main{max-width:620px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 16px 130px}
-h1,h2,h3,.num{font-family:"Lexend","Atkinson Hyperlegible","Noto Sans Malayalam",sans-serif;letter-spacing:-.01em}
-h1{font-size:30px;margin:0}h2{font-size:26px;margin:6px 0 10px;line-height:1.25}h3{font-size:20px;margin:0}
+html{scroll-padding-bottom:112px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 19px/1.5 var(--sans);min-height:100vh}
+main{max-width:560px;margin:0 auto;padding:max(8px,env(safe-area-inset-top)) 16px 144px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+h1,h2,h3{font-weight:600;margin:0;line-height:1.25}
+h1{font-size:22px}h2{font-size:24px;margin:0 0 8px}h3{font-size:19px}
 h2:focus{outline:none}
-p{margin:8px 0}.note{color:var(--muted);font-size:17px}.err{color:var(--bad);font-weight:700}
-.skip{position:absolute;left:-999px}.skip:focus{left:16px;top:8px;background:#fff;padding:8px 14px;border-radius:10px;z-index:9}
+p{margin:8px 0}
+.note{color:var(--ink2);font-size:17px;line-height:1.45}
+.meta{color:var(--ink3);font-size:15px;line-height:1.4}
+.err{color:var(--bad);font-weight:500}
+.err:empty{margin:0}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:0}
+.mono b,b.mono{font-weight:600}
+.num{font-variant-numeric:tabular-nums}
+[lang=ml]{line-height:1.6}
+.skip{position:absolute;left:-999px}.skip:focus{left:16px;top:8px;background:var(--card);padding:8px 16px;border-radius:var(--rc);z-index:9}
 button,input,select{font:inherit;color:inherit}
-:focus-visible{outline:4px solid var(--ink);outline-offset:3px;box-shadow:0 0 0 7px #fff}
-.card{background:var(--card);border:2px solid var(--line);border-radius:26px;padding:20px;margin:16px 0;box-shadow:0 6px 22px rgba(11,94,148,.08)}
-.top{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0}
-.brand{display:flex;align-items:center;gap:10px}.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,var(--sky2),var(--pink2));display:grid;place-items:center;font:700 24px Lexend;color:var(--ink);border:2px solid var(--blue)}
-.pill{display:inline-block;background:var(--pink);border:2px solid var(--pink2);color:var(--rose);border-radius:999px;padding:1px 12px;font-size:15px;font-weight:700}
-.chipinfo{display:inline-block;background:#fff;border:2px solid var(--line);border-radius:999px;padding:2px 12px;font-size:16px;color:var(--muted)}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:60px;padding:12px 22px;border-radius:18px;border:3px solid var(--blue);background:var(--blue);color:#fff;font-weight:700;font-size:21px;cursor:pointer;text-align:center}
-.btn.alt{background:#fff;color:var(--blue)}.btn.pinkb{background:var(--pink2);border-color:var(--rose);color:var(--ink)}
-.btn.full{display:flex;width:100%;margin:12px 0}.btn.small{min-height:48px;font-size:18px;padding:8px 16px;border-radius:14px}
-.btn:disabled{opacity:.55}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1 1 auto}
-label.l{display:block;font-weight:700;margin:14px 0 6px}
-input[type=text],input[type=tel],input[type=number]{width:100%;min-height:60px;padding:12px 16px;border:3px solid var(--line);border-radius:16px;background:#fff;font-size:22px}
-input[type=text]:focus,input[type=tel]:focus,input[type=number]:focus{border-color:var(--blue)}
-fieldset{border:0;padding:0;margin:14px 0}legend{font-weight:700;font-size:21px;padding:0;margin-bottom:8px}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.i{flex:none;display:block}
+
+/* buttons: one shape, one accent */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:56px;padding:12px 20px;border-radius:var(--rc);border:1.5px solid var(--acc);background:var(--acc);color:#fff;font-weight:600;font-size:19px;line-height:1.2;cursor:pointer;text-align:center;
+ transition:background-color .15s var(--ease),border-color .15s var(--ease),transform .12s var(--ease)}
+.btn:hover{background:var(--acc-ink);border-color:var(--acc-ink)}
+.btn:active{transform:scale(.98)}
+.btn.alt{background:var(--card);color:var(--ink);border-color:var(--edge2)}
+.btn.alt:hover{background:var(--raised)}
+.btn.alt .i{color:var(--ink2)}
+.btn.full{display:flex;width:100%;margin:12px 0 0}
+.btn.small{min-height:44px;font-size:17px;padding:8px 14px;font-weight:500}
+.btn:disabled{opacity:.55;cursor:default}
+
+/* header */
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
+.brand{display:flex;align-items:center;gap:8px}
+.mark{width:36px;height:36px;border-radius:10px;background:var(--acc);color:#fff;display:grid;place-items:center}
+.top-r{display:flex;align-items:center;gap:8px}
+.tag{font-size:15px;font-weight:500;line-height:20px;color:var(--wait);background:var(--waitbg);border-radius:6px;padding:2px 8px;white-space:nowrap}
+
+/* surfaces */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--rcard);padding:20px;margin:16px 0;box-shadow:0 1px 2px rgba(23,25,28,.04)}
+.card>h2:first-child{margin-bottom:4px}
+
+/* the account card: the one object with weight on the home screen */
+.acct{color:#EEF2F6;background:linear-gradient(155deg,#14395A 0%,#0F2C46 55%,#0C2439 100%);border-radius:var(--rcard);padding:20px;margin:8px 0 16px;
+ box-shadow:0 8px 24px rgba(23,25,28,.14),inset 0 1px 0 rgba(255,255,255,.08)}
+.acct-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.acct-row>span:first-child{font-weight:600}
+.acct .mono{color:#C3CFDB;font-size:17px}
+.acct .mono b{color:#fff}
+.acct-l{font-size:16px;font-weight:500;color:#B5C3D1;margin:20px 0 0}
+.acct-fig{font-size:40px;font-weight:600;line-height:1.15;letter-spacing:-.01em}
+.acct-id{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin-top:16px;padding-top:12px;border-top:1px solid rgba(255,255,255,.14);font-size:16px;color:#C3CFDB;overflow-wrap:anywhere}
+.acct-id>span:first-child{color:#EEF2F6;font-weight:500}
+.acct-id .mono{font-size:16px}
+.btn.light{background:#F4F6F8;border-color:#F4F6F8;color:#0F2C46}
+.btn.light:hover{background:#fff;border-color:#fff}
+.btn.light .i{color:#0F2C46}
+.acct :focus-visible{outline-color:#fff}
+
+/* the conversation: Vaani's words are the screen */
+.stage{display:flex;flex-direction:column;min-height:calc(100vh - 184px);min-height:calc(100svh - 184px);padding:8px 0 24px}
+.stage-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;min-height:32px}
+.vlabel{display:inline-flex;align-items:center;gap:8px;font-size:17px;font-weight:600;color:var(--acc);margin:0;white-space:nowrap}
+.eq{display:inline-flex;align-items:center;gap:2px;height:16px}
+.eq i{display:block;width:3px;height:6px;border-radius:2px;background:currentColor;transform-origin:center}
+.eq i:nth-child(2){height:12px}.eq i:nth-child(3){height:16px}.eq i:nth-child(4){height:9px}
+[data-mode=speak] .eq i{animation:eq .9s var(--ease) infinite alternate}
+[data-mode=speak] .eq i:nth-child(2){animation-delay:.15s}[data-mode=speak] .eq i:nth-child(3){animation-delay:.3s}[data-mode=speak] .eq i:nth-child(4){animation-delay:.45s}
+@keyframes eq{from{transform:scaleY(.4)}to{transform:scaleY(1)}}
+.wake{display:inline-flex;align-items:center;gap:8px;font-size:16px;color:var(--ink2);margin:0}
+.wake:empty{display:none}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ink3);flex:none}
+.dot.on{background:var(--ok)}
+.say{font-size:30px;line-height:1.3;font-weight:500;margin:16px 0 0;min-height:2.6em;max-width:24em}
+.say.long{font-size:24px}
+.say[lang=ml]{line-height:1.55}
+.heard{color:var(--ink2);margin:12px 0 0;font-size:18px;min-height:1.5em}
+.heard:empty{min-height:0;margin:0}
+#state{margin:8px 0 0;font-size:16px}
+#state:empty{margin:0}
+.lvl{display:none;height:8px;border-radius:4px;background:var(--raised);max-width:240px;margin:8px 0 0;overflow:hidden}
+[data-mode=listen] .lvl{display:block}
+.lvl i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left;transform:scaleX(0)}
+.yn{display:flex;gap:12px;margin-top:16px}.yn .btn{flex:1;font-size:22px;min-height:64px}
+.banner{background:var(--waitbg);color:var(--wait);border-radius:var(--rc);padding:12px 16px;font-size:17px;margin:12px 0}
+.answer{margin-top:20px}
+.answer:empty{display:none}
+.answer .acct{margin:0;animation:rise .3s var(--ease) both}
+.ans{background:var(--card);border:1px solid var(--line);border-radius:var(--rcard);padding:16px;box-shadow:0 1px 2px rgba(23,25,28,.04);animation:rise .3s var(--ease) both}
+.payee-head{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:12px;align-items:center}
+.payee-head .av{width:48px;height:48px;font-size:20px}
+.payee-name{font-weight:600;font-size:22px;line-height:1.25;overflow-wrap:anywhere}
+.payee-amt{font-size:28px;font-weight:600}
+.ans .rc-rows{border-top:1px solid var(--line)}
+.warn{display:flex;gap:12px;align-items:flex-start;background:var(--waitbg);color:var(--wait);border-radius:var(--rc);padding:12px 16px;margin:0 0 16px;font-size:17px;line-height:1.45}
+.warn b{color:var(--ink);font-weight:600}
+.warn .i{margin-top:2px}
+.hist .tx{margin:4px 0 0}
+.try{margin-top:auto;padding-top:24px}
+.try .meta{margin:0 0 8px}
+.try-row{display:flex;flex-wrap:wrap;gap:8px}
+.try-row button{border:1.5px solid var(--edge2);background:var(--card);color:var(--ink);border-radius:var(--rc);min-height:48px;padding:8px 14px;font-size:17px;cursor:pointer;text-align:left;transition:background-color .15s var(--ease)}
+.try-row button:hover{background:var(--raised)}
+
+/* the receipt: what a counter clerk would hand over */
+.rc{background:#FFFEFB;border:1px solid var(--line);border-radius:var(--rc);padding:16px;margin-top:12px;text-align:left;animation:rise .3s var(--ease) both}
+.rc-head{display:flex;align-items:center;gap:12px}
+.rc-badge{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--okbg);color:var(--ok)}
+.rc.bad .rc-badge{background:var(--badbg);color:var(--bad)}.rc.wait .rc-badge{background:var(--waitbg);color:var(--wait)}
+.rc-state{font-weight:600;font-size:19px;color:var(--ok)}
+.rc.bad .rc-state{color:var(--bad)}.rc.wait .rc-state{color:var(--wait)}
+.rc-amt{font-size:40px;font-weight:600;line-height:1.1;margin:12px 0 0;letter-spacing:-.01em}
+.rc-rows{margin:12px 0 0;border-top:1.5px dashed var(--edge2)}
+.rc-rows>div{display:grid;grid-template-columns:80px 1fr;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.rc-rows>div:last-child{border-bottom:0}
+.rc dt{color:var(--ink3);font-size:16px}
+.rc dd{margin:0;font-size:17px;overflow-wrap:anywhere}
+.rc dd .mono{display:block;color:var(--ink2);font-size:16px}
+.rc dd .mono.acn{display:inline;color:var(--ink)}
+
+/* people and payments */
+.ppl{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
+.person{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 4px;border:0;background:transparent;border-radius:var(--rc);cursor:pointer;font-size:16px;color:var(--ink);min-width:0;transition:background-color .15s var(--ease)}
+.person:hover{background:var(--raised)}
+.person .av{width:52px;height:52px;font-size:20px}
+.person>span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.av{width:44px;height:44px;border-radius:50%;background:var(--raised);color:var(--ink2);display:grid;place-items:center;font-weight:600;font-size:18px;flex:none}
+.tx{list-style:none;margin:8px 0 0;padding:0}
+.tx li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;column-gap:12px;row-gap:2px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.tx li:first-child{border-top:0;padding-top:4px}
+.tx li.empty{display:block}
+.tx .av{grid-row:span 2}
+.tx .who{font-weight:500;overflow-wrap:anywhere}
+.tx .amt{font-weight:600;text-align:right}
+.tx .ref{grid-column:2/4}
+.st{display:inline-flex;align-items:center;justify-self:end;gap:4px;font-size:16px;font-weight:500;white-space:nowrap}
+.st.success{color:var(--ok)}.st.failed{color:var(--bad)}.st.cancelled,.st.expired{color:var(--ink3)}.st.pending,.st.processing{color:var(--wait)}
+.okline{display:inline-flex;align-items:center;gap:8px;color:var(--ok)}.okline b{color:var(--ink)}
+
+/* forms */
+label.l{display:block;font-weight:500;font-size:18px;margin:16px 0 8px}
+input[type=text],input[type=tel],input[type=number]{width:100%;min-height:56px;padding:12px 16px;border:1.5px solid var(--edge);border-radius:var(--rc);background:var(--card);font-size:20px}
+input[type=text]:focus,input[type=tel]:focus,input[type=number]:focus{border-color:var(--acc);outline:none;box-shadow:0 0 0 3px var(--acc-soft)}
+fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600;font-size:20px;padding:0;margin-bottom:8px}
 .choice{display:block;position:relative;margin:8px 0}.choice input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
-.choice .box{display:block;border:3px solid var(--line);background:#fff;border-radius:18px;padding:12px 16px 12px 54px;position:relative;min-height:60px}
-.choice .box:before{content:"";position:absolute;left:16px;top:50%;width:24px;height:24px;margin-top:-12px;border-radius:50%;border:3px solid var(--blue);background:#fff}
-.choice input:checked+.box{background:var(--sky);border-color:var(--blue)}.choice input:checked+.box:before{background:radial-gradient(var(--blue) 0 45%,#fff 50%)}
-.choice input:focus-visible+.box{outline:4px solid var(--ink);outline-offset:3px}
-.choice small{display:block;color:var(--muted);font-size:16px}
-.steps{height:10px;border-radius:9px;background:#fff;border:2px solid var(--line);overflow:hidden;margin:6px 0 4px}.steps i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--rose));border-radius:9px}
-.hero{text-align:center}
-.mic{width:min(64vw,230px);aspect-ratio:1;border-radius:50%;border:6px solid var(--blue);background:radial-gradient(circle at 35% 30%,#fff,var(--sky2) 60%,var(--pink2));color:var(--ink);font:700 26px Lexend,sans-serif;cursor:pointer;margin:14px auto 8px;display:grid;place-items:center;box-shadow:0 0 0 12px rgba(191,229,250,.55)}
-.mic svg{width:64px;height:64px;display:block;margin:0 auto 4px}
-.mic.listen{background:radial-gradient(circle at 35% 30%,#fff,var(--pink2));border-color:var(--rose);animation:pulse 1.5s ease-in-out infinite}
-.mic.think{background:#fff;border-style:dashed}.mic.speak{background:#fff;border-color:var(--blue)}
-@keyframes pulse{50%{box-shadow:0 0 0 26px rgba(255,194,220,.5)}}
-@media (prefers-reduced-motion:reduce){.mic.listen{animation:none}}
-.lvl{height:12px;border-radius:9px;background:var(--sky);border:2px solid var(--line);max-width:280px;margin:6px auto;overflow:hidden}.lvl i{display:block;height:100%;width:100%;background:var(--rose);transform-origin:left;transform:scaleX(0)}
-.say{background:var(--sky);border:2px solid var(--sky2);border-radius:22px;padding:16px 18px;font-size:24px;font-weight:700;line-height:1.4;min-height:3.2em;text-align:left;margin-top:14px}
-.heard{color:var(--muted);min-height:1.5em;margin:8px 4px 0;text-align:left;font-size:18px}
-.yn{display:flex;gap:12px;margin-top:12px}.yn .btn{flex:1;font-size:26px;min-height:68px}
-.money{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
-.label{font-size:18px;color:var(--muted);font-weight:700}.num{font-size:52px;font-weight:700;line-height:1.1}
-.tx{list-style:none;margin:10px 0 0;padding:0}
-.tx li{display:grid;grid-template-columns:48px 1fr auto;gap:4px 12px;align-items:center;padding:12px 0;border-top:2px solid var(--sky)}
-.tx li:first-child{border-top:0}
-.av{width:48px;height:48px;border-radius:50%;background:var(--pink2);display:grid;place-items:center;font:700 20px Lexend;grid-row:span 2}
-.tx .who{font-weight:700;font-size:21px}.tx .when{font-size:16px;color:var(--muted)}.tx .amt{font:700 22px Lexend;text-align:right}
-.st{display:inline-block;border-radius:999px;padding:2px 12px;font-size:16px;font-weight:700;margin-top:2px}
-.st.success{background:var(--okbg);color:var(--ok)}.st.failed{background:var(--badbg);color:var(--bad)}.st.cancelled{background:var(--graybg);color:var(--gray)}.st.expired,.st.pending{background:var(--amberbg);color:var(--amber)}
-.bar{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.96);border-top:3px solid var(--sky2);padding:8px 10px max(8px,env(safe-area-inset-bottom));z-index:5}
-.bar div{max-width:620px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.bar button{border:3px solid var(--sky2);background:#fff;border-radius:16px;min-height:66px;font:700 16px/1.2 "Atkinson Hyperlegible",sans-serif;color:var(--ink);cursor:pointer;padding:4px}
-.bar button b{display:block;font-size:24px;line-height:1.1}.bar button:active{background:var(--pink)}
-details{margin:16px 0}summary{cursor:pointer;font:700 21px Lexend,sans-serif;padding:14px 18px;background:#fff;border:2px solid var(--line);border-radius:18px;list-style:none}
-summary::-webkit-details-marker{display:none}summary:before{content:"▸ "}details[open] summary:before{content:"▾ "}
-.res .btn{width:100%;justify-content:flex-start;margin:6px 0;text-align:left}
-dialog{border:4px solid var(--blue);border-radius:28px;padding:20px;width:min(94vw,420px);background:#fff;color:var(--ink);max-height:92vh;overflow:auto}
-dialog::backdrop{background:rgba(16,42,67,.55)}
-#dots{font-size:38px;letter-spacing:12px;text-align:center;margin:8px 0 14px;min-height:1.4em;color:var(--blue)}
-.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.keys button{min-height:74px;font:700 32px Lexend,sans-serif;border-radius:18px;border:3px solid var(--blue);background:var(--sky);color:var(--ink);cursor:pointer}
-.keys button.s{font-size:19px;background:#fff}
-.banner{background:var(--amberbg);color:var(--amber);border:2px solid #E8C47A;border-radius:16px;padding:10px 14px;font-size:17px;margin:10px 0}
-.seg{display:flex;gap:8px;flex-wrap:wrap}.seg .choice{flex:1 1 90px;margin:0}.seg .box{padding:12px 8px 12px 8px;text-align:center}.seg .box:before{display:none}
+.choice .box{display:block;border:1.5px solid var(--edge);background:var(--card);border-radius:var(--rc);padding:12px 16px 12px 52px;position:relative;min-height:56px;transition:background-color .15s var(--ease),border-color .15s var(--ease)}
+.choice .box:before{content:"";position:absolute;left:16px;top:50%;width:22px;height:22px;margin-top:-11px;border-radius:50%;border:2px solid var(--ink3);background:var(--card)}
+.choice b{font-weight:600}
+.choice input:checked+.box{background:var(--acc-soft);border-color:var(--acc)}
+.choice input:checked+.box:before{border-color:var(--acc);background:var(--acc);box-shadow:inset 0 0 0 4px var(--card)}
+.choice input:focus-visible+.box{outline:3px solid var(--acc);outline-offset:2px}
+.choice small{display:block;color:var(--ink2);font-size:16px}
+.seg{display:flex;gap:8px}.seg .choice{flex:1 1 0;margin:0}.seg .box{padding:12px 8px;text-align:center}.seg .box:before{display:none}
+.steps{height:6px;border-radius:3px;background:var(--raised);overflow:hidden;margin:8px 0 16px}.steps i{display:block;height:100%;background:var(--acc);border-radius:3px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1 1 auto}
+.pick{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;padding:12px 16px;margin:8px 0 0;border:1.5px solid var(--edge2);border-radius:var(--rc);background:var(--card);cursor:pointer;min-height:56px;transition:background-color .15s var(--ease)}
+.pick:hover{background:var(--raised)}
+.pick-name{font-weight:600}
+
+/* folds */
+details{margin:16px 0;background:var(--card);border:1px solid var(--line);border-radius:var(--rcard)}
+summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:600;font-size:19px;padding:16px 20px;min-height:56px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary .i{color:var(--ink3);transition:transform .18s var(--ease)}
+details[open] summary .i{transform:rotate(180deg)}
+details>.card{margin:0;border:0;border-top:1px solid var(--line);border-radius:0 0 var(--rcard) var(--rcard);box-shadow:none;padding-top:4px}
+
+/* the dock: the mic in the middle, where a thumb rests */
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:0 8px max(8px,env(safe-area-inset-bottom));z-index:5}
+.bar>div{max-width:560px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr 1.4fr 1fr 1fr;align-items:end;gap:4px}
+.bar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;background:transparent;border-radius:var(--rc);min-height:64px;font:500 15px/1.2 var(--sans);color:var(--ink2);cursor:pointer;padding:8px 2px 4px;white-space:nowrap;transition:background-color .15s var(--ease)}
+.bar button .i{color:var(--ink)}
+.bar button:hover{background:var(--raised)}
+.bar .mic{font-weight:600;color:var(--acc);padding:0 2px 4px;justify-content:flex-end}
+.bar .mic:hover{background:transparent}
+.disc{width:80px;height:80px;margin-top:-32px;border-radius:50%;background:var(--acc);display:grid;place-items:center;
+ box-shadow:0 0 0 6px var(--card),0 8px 20px rgba(23,25,28,.18);transition:background-color .18s var(--ease),box-shadow .18s var(--ease),transform .12s var(--ease)}
+.bar .disc .i{color:#fff}
+.mic:hover .disc{background:var(--acc-ink)}
+.mic:active .disc{transform:scale(.96)}
+.mic.listen .disc{background:var(--acc-ink);box-shadow:0 0 0 6px var(--card),0 0 0 10px var(--acc),0 8px 20px rgba(23,25,28,.18)}
+.mic.think .disc{background:var(--raised)}
+.bar .mic.think .disc .i{color:var(--ink)}
+.foot{margin:24px 4px 0;color:var(--ink3);font-size:15px;line-height:1.5}
+.foot p{margin:0 0 8px}
+
+/* dialogs: the PIN sheet and settings */
+dialog{border:0;border-radius:var(--rsheet);padding:24px;width:min(94vw,440px);background:var(--card);color:var(--ink);max-height:92vh;overflow:auto;box-shadow:0 16px 48px rgba(23,25,28,.22)}
+dialog::backdrop{background:rgba(23,25,28,.5)}
+#pad h2,#padn{text-align:center}
+.payto{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:12px;align-items:center;padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+.payto .av{width:48px;height:48px}
+.payto-name{font-weight:600;font-size:20px;overflow-wrap:anywhere}
+.payto-amt{font-size:28px;font-weight:600}
+.cells{display:flex;justify-content:center;gap:12px;margin:16px 0 20px}
+.cells i{width:52px;height:60px;border:1.5px solid var(--edge);border-radius:var(--rc);display:grid;place-items:center}
+.cells i.cur{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+.cells i.on:after{content:"";width:14px;height:14px;border-radius:50%;background:var(--ink)}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.keys button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:64px;font:500 28px var(--sans);border-radius:var(--rc);border:0;background:var(--raised);color:var(--ink);cursor:pointer;transition:background-color .12s var(--ease),transform .12s var(--ease)}
+.keys button:hover{background:var(--sunk)}
+.keys button:active{transform:scale(.97)}
+.keys button.s{font-size:18px;background:transparent;color:var(--ink2)}
+.keys button.s:hover{background:var(--raised)}
+
+/* welcome */
+.hero{display:grid;gap:24px;margin:8px 0 0}
+.display{font-size:34px;line-height:1.12;letter-spacing:-.01em;margin:8px 0 12px}
+.lede{font-size:20px;color:var(--ink2);line-height:1.5;margin:0}
+.demo{margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--rcard);padding:20px;display:grid;gap:12px;box-shadow:0 8px 24px rgba(23,25,28,.06)}
+.bub{border-radius:var(--rc);padding:12px 16px;font-size:18px;line-height:1.4;margin:0}
+.bub .meta{display:block;margin-bottom:2px}
+.bub.you{background:var(--acc-soft);justify-self:end;max-width:85%}
+.bub.vaani{background:var(--raised);max-width:92%}
+.demo .rc{margin:0}
+
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#app>*{animation:rise .36s var(--ease) both}
+#app>*:nth-child(2){animation-delay:.05s}#app>*:nth-child(3){animation-delay:.1s}
+
+@media (max-width:599px){
+ dialog{width:100%;max-width:none;margin:auto 0 0;border-radius:var(--rsheet) var(--rsheet) 0 0;padding:20px 16px max(16px,env(safe-area-inset-bottom));max-height:96vh}
+}
+@media (min-width:960px){
+ main.wide{max-width:1040px;padding-left:32px;padding-right:32px}
+ .stage{max-width:760px;margin:0 auto}
+ .say{font-size:36px}.say.long{font-size:28px}
+ .answer,.yn{max-width:520px}
+ .more{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+ .hero{grid-template-columns:1fr 1fr;gap:56px;align-items:center;min-height:calc(100vh - 200px)}
+ .display{font-size:48px;letter-spacing:-.02em}
+}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to main content</a>
 <main id="main"><div id="app"></div></main>
-<dialog id="pad" aria-labelledby="padt">
+<dialog id="pad" aria-labelledby="padt" aria-describedby="payto padn">
+  <div class="payto" id="payto" hidden></div>
   <h2 id="padt"></h2><p class="note" id="padn"></p>
-  <div id="dots" role="status" aria-live="polite"></div>
+  <div id="dots" class="cells" role="status" aria-live="polite"></div>
   <div class="keys">
     <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
     <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
     <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
-    <button class="s" id="padx">Cancel</button><button data-k="0">0</button><button class="s" id="del" aria-label="Delete last digit">Delete</button>
+    <button class="s" id="padx">Cancel</button><button data-k="0">0</button><button class="s" id="del" aria-label="Delete last digit"><svg class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="m12 9 6 6"/><path d="m18 9-6 6"/></svg>Delete</button>
   </div>
 </dialog>
 <dialog id="set" aria-labelledby="sett">
@@ -135,7 +311,7 @@ const P={ // spoken prompts: [English, Malayalam]. English is used until the use
  ok:["Okay.","ശരി."],
  listening:["Listening… just speak.","കേൾക്കുന്നു… പറഞ്ഞോളൂ."],
  wake_on:["Say “Hey Vaani” to start","തുടങ്ങാൻ “ഹേ വാണി” എന്ന് പറയൂ"],
- wake_off:["Hands-free is off: tap the big button","ഹാൻഡ്സ്-ഫ്രീ ഓഫ്: വലിയ ബട്ടൺ തൊടൂ"],
+ wake_off:["Hands-free off: tap the mic","ഹാൻഡ്സ്-ഫ്രീ ഓഫ്: മൈക്ക് തൊടൂ"],
  bio_ask:["Would you like to approve payments with your fingerprint or face instead of typing your PIN? Say yes or no.","പിൻ ടൈപ്പ് ചെയ്യുന്നതിനു പകരം വിരലടയാളമോ മുഖമോ ഉപയോഗിച്ച് പേയ്മെന്റുകൾ അംഗീകരിക്കണോ? അതെ അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ."],
  bio_on:["Done. You can now approve payments with your fingerprint or face. Your PIN still works.","ശരി. ഇനി വിരലടയാളമോ മുഖമോ ഉപയോഗിച്ച് പേയ്മെന്റുകൾ അംഗീകരിക്കാം. പിൻ ഇപ്പോഴും ഉപയോഗിക്കാം."],
  bio_off:["Fingerprint and face approval is off. Payments are approved with your PIN.","വിരലടയാള അംഗീകാരം ഓഫാക്കി. ഇനി പിൻ ഉപയോഗിച്ച് അംഗീകരിക്കാം."],
@@ -155,6 +331,27 @@ const digits=s=>{let o="",rep=1;   // "nine double zero triple one" -> 9001 11; 
   const d=w in WD?String(WD[w]):w.replace(/\D/g,"");if(d){o+=d[0].repeat(rep)+d.slice(1);rep=1}}return o};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const rupee=n=>"₹ "+Number(n).toLocaleString("en-IN");
+const IC={alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+ mic:'<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>',
+ vol:'<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>',
+ gear:'<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+ finger:'<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>',
+ book:'<path d="M15 13a3 3 0 1 0-6 0"/><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/><circle cx="12" cy="8" r="2"/>',
+ add:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/>',
+ wallet:'<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+ hist:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+ send:'<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',
+ help:'<circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/><path d="m14.83 9.17 4.24-4.24"/><path d="m14.83 14.83 4.24 4.24"/><path d="m9.17 14.83-4.24 4.24"/><circle cx="12" cy="12" r="4"/>',
+ check:'<path d="M20 6 9 17l-5-5"/>',x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',minus:'<path d="M5 12h14"/>',
+ clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',chev:'<path d="m6 9 6 6 6-6"/>',back:'<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+ badge:'<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/>',
+ search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+ wave:'<path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/>'};
+const ic=(n,s=20)=>`<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+/* Vaani says "reference ends in 0214", "account ending 5744", "number ending 4321": those digits are the bold ones on screen. */
+const fmtRef=s=>{const g=String(s).replace(/(\d{4})(?=\d)/g,"$1 ");return esc(g.slice(0,-4))+"<b>"+esc(g.slice(-4))+"</b>"};
+const fmtAcct=m=>m?"•• <b>"+esc(String(m).slice(-4))+"</b>":"";
+const fmtVpa=v=>{const m=String(v).match(/^(.*?)(\d{4})(@.+)$/);return m?esc(m[1])+"<b>"+m[2]+"</b>"+esc(m[3]):esc(v)};
 /* Hosts like Vercel may answer each request from a different server copy, so the browser keeps the signed copy of this
    user's state that the server sends ("carry") and sends it back with every request. Kept per mobile number, across reloads. */
 const CARRY={};
@@ -168,7 +365,7 @@ async function api(path,body){const h={"Content-Type":"application/json","x-toke
 function relogin(e){const auth=e&&(e.status===401||e.status===403);ACTIVE=false;stopAll();
  const m=auth?"Please log in again. Your money is safe.":((e&&e.message)||"Something went wrong. Please try again.");
  const s=$("#say");if(s)s.textContent=m;speak(m,"en");if(auth)setTimeout(()=>mobile(),2500)}
-function view(h){VIEWN++;stopWake();hush();$("#app").innerHTML=h;const e=$("#app h2");if(e){e.tabIndex=-1;e.focus()}window.scrollTo(0,0)}   // a new page stops any listening from the last one
+function view(h,wide){VIEWN++;stopWake();hush();$("#main").classList.toggle("wide",!!wide);$("#app").innerHTML=h;const e=$("#app h2");if(e){e.tabIndex=-1;e.focus()}window.scrollTo(0,0)}   // a new page stops any listening from the last one
 
 /* ---------- Vaani's voice: browser voice, or the server voice when the device has no Malayalam voice ---------- */
 function loadVoices(){if(window.speechSynthesis)VOICES=speechSynthesis.getVoices()}
@@ -196,7 +393,7 @@ async function speak0(text,lang,rate,alt){lang=lang||U.lang;rate=rate||U.rate;st
  if(noLocal){if(!NOTED&&$("#vnote")){NOTED=true;banner(P.novoice[1]+" "+P.novoice[0])}alt=alt||ALT_EN[text];return alt?browserSpeak(alt,"en",rate):undefined}
  await browserSpeak(text,lang,rate)}
 function banner(t){const b=$("#vnote");if(b){b.hidden=false;b.textContent=t}}
-function mode(m){const b=$("#talk");if(!b)return;b.className="mic "+(m==="idle"?"":m);const s={idle:"Tap and speak",listen:"Listening",think:"Thinking",speak:"Vaani is speaking"}[m];$("#tl").textContent=ACTIVE&&m==="idle"?"Tap to stop":s;
+function mode(m){document.body.dataset.mode=m;const b=$("#talk");if(!b)return;b.className="mic "+(m==="idle"?"":m);const s={idle:"Tap and speak",listen:"Listening",think:"Thinking",speak:"Speaking"}[m];$("#tl").textContent=ACTIVE&&m==="idle"?"Tap to stop":s;
  const st=$("#state");if(st)st.textContent={idle:"",listen:"Listening. Speak now, and tap the button when you finish.",think:"Working on it.",speak:"Vaani is speaking."}[m]}
 
 /* ---------- listening: Whisper through the server, or the browser's own recognition ---------- */
@@ -251,7 +448,7 @@ function hush(){LID++;FINISH=null;try{SRR&&SRR.abort()}catch(e){}SRR=null}   // 
    "Hey Vaani, what is my balance" in one breath goes straight to the answer. It never listens while Vaani speaks. */
 let WAKE=store.get("vaani_wake")!=="off",WRR=null,WID=0,SAID=0,VIEWN=0;
 const WAKE_RE=/(?:^|[\s,.!?])(?:(?:hey|hi|hai|hay|hello|ok|okay|ഹേ|ഹേയ്|ഹായ്|ഹലോ|ഓക്കെ)[\s,]*)?(?:vaani|vani|vaany|vaane|vanni|baani|bani|wani|waani|വാണി|വാണീ|വാനി)(?=$|[\s,.!?])/i;
-function wakeChip(){const c=$("#wake");if(c)c.textContent=!SR?"":WAKE?(WRR?"🎙 ":"")+tx("wake_on"):tx("wake_off")}
+function wakeChip(){const c=$("#wake");if(!c)return;c.innerHTML=!SR?"":`<span class="dot${WAKE&&WRR?" on":""}" aria-hidden="true"></span>${esc(WAKE?tx("wake_on"):tx("wake_off"))}`}
 function startWake(){if(!WAKE||!SR||ACTIVE||WRR||!$("#talk")||$("#set").open||$("#pad").open)return;
  const id=++WID,r=WRR=new SR();r.lang=recLang();r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
  let woke=false,rest="",skip=0,t=null;
@@ -271,8 +468,10 @@ async function wakeUp(rest){if(ACTIVE||!$("#talk"))return;ACTIVE=true;SILENT=0;S
  const m=tx("yes_q");$("#say").textContent=m;await speak(m);mode("idle");listen()}
 
 /* ---------- keypad ---------- */
-function keypad(title,note,ok,cancel){const d=$("#pad");let v="";$("#padt").textContent=title;$("#padn").textContent=note||"";
- const dots=()=>{$("#dots").textContent="●".repeat(v.length)+"○".repeat(4-v.length);$("#dots").setAttribute("aria-label",v.length+" of 4 digits entered")};dots();
+function keypad(title,note,ok,cancel,pay){const d=$("#pad");let v="";$("#padt").textContent=title;$("#padn").textContent=note||"";
+ const pt=$("#payto");pt.hidden=!pay;
+ if(pay)pt.innerHTML=`<div class="av" aria-hidden="true">${esc((pay.to||"?")[0])}</div><div><div class="meta">Paying</div><div class="payto-name">${esc(pay.to)}</div>${U.acct?`<div class="meta">From ${esc(U.acct)} account <span class="mono">${fmtAcct(U.masked)}</span></div>`:""}</div><div class="payto-amt num">${rupee(pay.amount)}</div>`;
+ const dots=()=>{$("#dots").innerHTML=[0,1,2,3].map(i=>`<i class="${i<v.length?"on":i===v.length?"cur":""}"></i>`).join("");$("#dots").setAttribute("aria-label",v.length+" of 4 digits entered")};dots();
  const add=k=>{if(v.length<4){v+=k;dots();if(v.length===4){d.close();ok(v)}}};
  $$("#pad [data-k]").forEach(b=>b.onclick=()=>add(b.dataset.k));$("#del").onclick=()=>{v=v.slice(0,-1);dots()};$("#padx").onclick=()=>{d.close();cancel&&cancel()};
  d.onkeydown=e=>{if(/^\d$/.test(e.key))add(e.key);else if(e.key==="Backspace"){v=v.slice(0,-1);dots()}};d.oncancel=e=>{e.preventDefault();$("#padx").click()};d.showModal()}
@@ -292,7 +491,7 @@ async function bioPay(id){const o=await api("/api/pay/passkey_options",{pending_
  const r=a.response;return api("/api/pay/confirm_passkey",{pending_id:id,ticket:o.ticket,id:b64e(a.rawId),client_data:b64e(r.clientDataJSON),auth_data:b64e(r.authenticatorData),signature:b64e(r.signature)})}
 /* Offered once, right after the PIN is made, only where the phone or laptop has a fingerprint, face or Windows Hello check. */
 function bioOffer(){shell(STEPS,"Fingerprint or face",`<p>Approve payments with your phone's fingerprint or face lock instead of typing the PIN. The check happens on your phone: Vaani never sees your fingerprint or face. Your PIN keeps working.</p>
- <button class="btn full" id="byes">👆 Yes, use fingerprint or face</button><button class="btn alt full" id="bno">Not now</button><p class="err" id="err" role="alert"></p>`);
+ <button class="btn full" id="byes">${ic("finger")}Yes, use fingerprint or face</button><button class="btn alt full" id="bno">Not now</button><p class="err" id="err" role="alert"></p>`);
  let busy=false;const done=()=>home("new");
  const on=async byVoice=>{if(busy)return;busy=true;hush();try{await bioRegister();await speak(tx("bio_on"));done()}
   catch(e){busy=false;if(e.status===401||e.status===403)return relogin(e);
@@ -335,38 +534,49 @@ async function hearStep(lang,ok,tries=3){const v0=VIEWN;for(let i=0;i<tries;i++)
 async function askHear(en,ml,lang,tries=2){const v0=VIEWN;for(let i=0;i<tries;i++){await sayL(en,ml);if(VIEWN!==v0)return null;
   const v=await listenOnce(lang||recLang());if(VIEWN!==v0||v.cancelled||v.error)return null;const h=$("#heard");if(h)h.textContent=v.text?"You said: "+v.text:"";
   if(v.text)return v.text}return ""}
-function shell(n,title,body,back){view(`<div class="top"><div class="brand"><div class="logo" aria-hidden="true">V</div><h1>Vaani</h1></div><span class="pill">Test money only</span></div>
- <div class="card"><p class="note" id="stepno">Step ${n} of ${STEPS}</p><div class="steps" aria-hidden="true"><i style="width:${n/STEPS*100}%"></i></div><h2>${title}</h2>${body}
+const topbar=set=>`<header class="top"><div class="brand"><span class="mark" aria-hidden="true">${ic("wave")}</span><h1>Vaani</h1></div>
+ <div class="top-r"><span class="tag">Test money</span>${set?`<button class="btn alt small" id="openset">${ic("gear")}Settings</button>`:""}</div></header>`;
+function shell(n,title,body,back){view(`${topbar()}
+ <div class="card"><p class="meta" id="stepno">Step ${n} of ${STEPS}</p><div class="steps" aria-hidden="true"><i style="width:${n/STEPS*100}%"></i></div><h2>${title}</h2>${body}
  <p class="heard" id="heard" aria-live="polite"></p>
- <button class="btn alt full" id="again">🔊 Hear this again</button>${back?'<button class="btn alt full" id="back">Back</button>':""}</div>`)}
-function welcome(){view(`<div class="top"><div class="brand"><div class="logo" aria-hidden="true">V</div><h1>Vaani</h1></div><span class="pill">Test money only</span></div>
- <div class="card hero"><h2>Speak to bank. Safely.</h2><p>Send money and check your balance just by speaking. Made for elderly, rural and low-vision people. It understands Malayalam, English and Manglish, and answers in the language you choose.</p>
- <p class="note">Tap Begin once. After that, everything can be done by voice. Everything here is a simulation: no real bank, no real SMS, no real money.</p><button class="btn full" id="begin">Begin</button></div>`);
+ <button class="btn alt full" id="again">${ic("vol")}Hear this again</button>${back?`<button class="btn alt full" id="back">${ic("back")}Back</button>`:""}</div>`)}
+function welcome(){view(`${topbar()}
+ <div class="hero"><div><h2 class="display">Pay anyone over UPI, just by speaking</h2>
+  <p class="lede">Check your balance and send money in Malayalam, English or Manglish. Before any money moves, Vaani reads out the name registered at the bank. Made for older, rural and low-vision people.</p>
+  <button class="btn full" id="begin">Begin</button>
+  <p class="note">Tap Begin once. After that, everything can be done by voice. Everything here is a simulation: no real bank, no real SMS, no real money.</p></div>
+  <figure class="demo" aria-label="Example: paying a mobile number by voice">
+   <p class="bub you"><span class="meta">You say</span>Send 300 rupees to 98476 54321</p>
+   <p class="bub vaani"><span class="meta">Vaani</span>Number ending <b class="mono">4321</b> is on UPI as Priya Nair, Kochi. Do you want to send money to Priya Nair?</p>
+   <div class="rc"><div class="rc-head"><span class="rc-badge">${ic("check",24)}</span><div><div class="rc-state">Paid</div><div class="meta">After your PIN or fingerprint</div></div></div>
+    <div class="rc-amt num">₹ 300</div>
+    <dl class="rc-rows"><div><dt>To</dt><dd>Priya Nair<span class="mono">${fmtVpa("9847654321@vaani")}</span></dd></div><div><dt>UPI ref</dt><dd class="mono">${fmtRef("631043280214")}</dd></div></dl></div>
+  </figure></div>`,true);
  $("#begin").onclick=async()=>{$("#begin").disabled=true;await boot();if(await resume())return home(true);await speak(tx("welcome"),"en");mobile()}}
 async function boot(){try{ENG=await (await fetch("/api/engines")).json()}catch(e){}}
 /* A returning user on this device skips sign-up: the login is remembered for a day (test money only). */
 const saveSession=()=>store.set("vaani_session",JSON.stringify({tok:TOK,mob:CUR}));
 async function resume(){let s=null;try{s=JSON.parse(store.get("vaani_session")||"null")}catch(e){}if(!s||!s.tok)return false;
- TOK=s.tok;CUR=s.mob;try{const m=await api("/api/me");Object.assign(U,{name:m.name,lang:m.lang,speak:m.speak,rate:m.rate,bio:!!m.bio,mc:m.my_contacts||0});return true}
+ TOK=s.tok;CUR=s.mob;try{const m=await api("/api/me");Object.assign(U,{name:m.name,lang:m.lang,speak:m.speak,rate:m.rate,bio:!!m.bio,mc:m.my_contacts||0,acct:m.account,masked:m.masked,vpa:m.vpa});return true}
  catch(e){TOK="";store.del("vaani_session");return false}}
 function mobile(err){shell(1,"Your mobile number",`<p>Say or type any ten digit number. No real SMS is sent.</p><label class="l" for="mob">Mobile number</label>
  <input id="mob" type="tel" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="10 digits"><p class="err" id="err" role="alert">${esc(err||"")}</p>
- <button class="btn alt full" id="mic">🎤 Speak the number</button><button class="btn full" id="next">Continue</button>`);
+ <button class="btn alt full" id="mic">${ic("mic")}Speak the number</button><button class="btn full" id="next">Continue</button>`);
  const run=()=>hearStep("en-IN",async t=>{const d=digits(t);if(d.length===10){$("#mob").value=d;await speak(d.split("").join(" "),"en");$("#next").click();return true}
   return d.length?`I heard ${d.length} digits. Please say all ten digits.`:false});
  $("#mic").onclick=()=>{hush();run()};$("#again").onclick=()=>speak(tx("mobile"),"en");
  $("#mob").oninput=()=>hush();   // typing instead of speaking
  $("#next").onclick=async()=>{const m=$("#mob").value.replace(/\D/g,"");try{await api("/api/auth/otp",{mobile:m});CUR=m;otp()}catch(e){$("#err").textContent=e.message;speak(e.message,"en")}};
  (async()=>{const v0=VIEWN;await speak(err||tx("mobile"),"en");if(VIEWN===v0)run()})()}
-function otp(){shell(2,"Test verification code",`<p class="note">TEST MODE: no SMS is sent. The demo code is <b>1234</b>. Say it or type it.</p><button class="btn full" id="open">Open the keypad</button>`,true);
+function otp(){shell(2,"Test verification code",`<p class="note">Test mode: no SMS is sent. The demo code is <b class="mono">1234</b>. Say it or type it.</p><button class="btn full" id="open">Open the keypad</button>`,true);
  const ask=()=>keypad("Enter the test code","Demo code: 1234",verify,null);$("#open").onclick=ask;$("#again").onclick=()=>speak(tx("otp"),"en");$("#back").onclick=()=>mobile();ask();
  (async()=>{const v0=VIEWN;await speak(tx("otp"),"en");if(VIEWN===v0)hearStep("en-IN",async t=>{const d=digits(t);if(d.length!==4)return false;try{$("#pad").close()}catch(_){}verify(d);return true})})()}
 async function verify(code){try{const r=await api("/api/auth/verify",{mobile:CUR,otp:code});TOK=r.token;ACCTS=r.accounts;U.name=r.name||"";U.bio=!!r.bio;saveSession();
   if(r.registered){Object.assign(U,{lang:r.lang,speak:r.speak,rate:r.rate});await boot();home(true)}else accounts()}catch(e){await speak(e.message,"en");otp()}}
 function accounts(){const list=ACCTS.map((a,i)=>`${i+1}: ${a.label} account, ending ${a.masked.slice(-4)}`).join(". ");
  shell(3,"Choose your main account",`<p class="note">These are fictional demo accounts made for your number. They are not linked to any real bank.</p>
- <fieldset><legend class="note">Demo accounts</legend>${ACCTS.map((a,i)=>`<label class="choice"><input type="radio" name="ac" value="${a.id}" ${i==0?"checked":""}><span class="box"><b>${i+1}. ${esc(a.label)}</b><small>${esc(a.masked)} · Balance ${rupee(a.balance)}</small></span></label>`).join("")}</fieldset>
- <button class="btn alt full" id="mic">🎤 Say your choice</button><button class="btn full" id="next">Continue</button>`,true);
+ <fieldset><legend class="note">Demo accounts</legend>${ACCTS.map((a,i)=>`<label class="choice"><input type="radio" name="ac" value="${a.id}" ${i==0?"checked":""}><span class="box"><b>${i+1}. ${esc(a.label)}</b><small><span class="mono">${fmtAcct(a.masked)}</span> · Balance ${rupee(a.balance)}</small></span></label>`).join("")}</fieldset>
+ <button class="btn alt full" id="mic">${ic("mic")}Say your choice</button><button class="btn full" id="next">Continue</button>`,true);
  const say=`I made ${ACCTS.length} demo accounts for you. ${list}. Say the number or the name of the account to use, or choose on screen.`;
  const ORDW={one:1,first:1,onnu:1,"ഒന്ന്":1,"1":1,two:2,second:2,randu:2,"രണ്ട്":2,"2":2,three:3,third:3,moonnu:3,"മൂന്ന്":3,"3":3};
  const pick=t=>{let n=0;for(const w of words(t))if(ORDW[w]){n=ORDW[w];break}
@@ -386,7 +596,7 @@ function prefs(acct){
   <label class="choice"><input type="radio" name="rate" value="0.8"><span class="box"><b>Slow</b></span></label>
   <label class="choice"><input type="radio" name="rate" value="1" checked><span class="box"><b>Normal</b></span></label>
   <label class="choice"><input type="radio" name="rate" value="1.3"><span class="box"><b>Fast</b></span></label></div></fieldset>
-  <button class="btn alt full" id="sample">🔊 Hear a sample</button><button class="btn full" id="next">Continue</button>`,true);
+  <button class="btn alt full" id="sample">${ic("vol")}Hear a sample</button><button class="btn full" id="next">Continue</button>`,true);
  const cur=()=>{const s=$("[name=speak]:checked").value;return {speak:s,lang:replyLang(s),rate:+$("[name=rate]:checked").value}};
  $("#sample").onclick=()=>{const c=cur();speak(P.sample[c.lang==="ml"?1:0],c.lang,c.rate)};
  $("#again").onclick=()=>speak(tx("prefs"),"en");$("#back").onclick=accounts;
@@ -401,7 +611,7 @@ function prefs(acct){
   $(`[name=speak][value="${lang}"]`).checked=true;tip();const c=cur();await speak(P.ok[c.lang==="ml"?1:0],c.lang,c.rate);$("#next").click();return true};
  (async()=>{const v0=VIEWN;await speak(tx("prefs"),"en");if(VIEWN===v0)hearStep("en-IN",parse)})()}
 function about(acct){shell(5,"About you",`<label class="l" for="nm">Your name</label><input id="nm" type="text" value="${esc(U.name)}" autocomplete="off">
- <button class="btn alt full" id="mic">🎤 Answer by voice</button>
+ <button class="btn alt full" id="mic">${ic("mic")}Answer by voice</button>
  <p class="note">Optional: an emergency contact. Vaani calls them only when you ask for help and confirm. In this demo no real call is made.</p>
  <label class="l" for="en">Emergency contact name</label><input id="en" type="text" autocomplete="off"><label class="l" for="em">Emergency contact number</label><input id="em" type="tel" inputmode="numeric" maxlength="10">
  <p class="err" id="err" role="alert"></p><button class="btn full" id="next">Continue to PIN</button>`,true);
@@ -435,37 +645,48 @@ async function createPin(b){shell(6,"Create your PIN",`<p class="note">Four digi
 
 /* ---------- home ---------- */
 const EX=["What is my balance?","Send 412 rupees to Ashok Kumar","Priya-kku 412 roopa ayakkanam","Ente balance ethra aanu?","Find Sreejith Nair","Last transactions paranju tharamo?","Check payment status","Send 500 rupees to 98476 54321","Send 100 rupees to 6000000002","Send 6000 to Ashok Kumar","My KYC is blocked and police called"];
-const SMAP={success:["✓","Successful"],failed:["✕","Failed"],cancelled:["–","Cancelled"],expired:["◔","Expired"],pending:["◔","Waiting for PIN"],processing:["◔","Waiting for the bank"]};
+const SMAP={success:["check","Successful"],failed:["x","Failed"],cancelled:["minus","Cancelled"],expired:["clock","Expired"],pending:["clock","Waiting for PIN"],processing:["clock","Waiting for the bank"]};
 let UPIL="";
 function setChip(){const c=$("#eng");if(c)c.textContent=(ENG.stt?"Voice recognition: Whisper":"Voice recognition: browser")+(UPIL?" · Payments: "+UPIL:"")}
-async function home(start){view(`<div class="top"><div class="brand"><div class="logo" aria-hidden="true">V</div><div><h1>Vaani</h1><span class="pill">Test money only</span></div></div><button class="btn alt small" id="openset">⚙ Settings</button></div>
- <p style="font-size:26px;margin:6px 0 4px" class="num">Namaskaram, ${esc((U.name||"").split(" ")[0])}</p><span class="chipinfo" id="eng"></span>
- <section class="card hero" aria-labelledby="h-talk"><h2 id="h-talk">Say “Hey Vaani”, or tap</h2><p class="note">Try: “Hey Vaani, what is my balance?” or “Send 500 rupees to Ashok Kumar”</p>
-  <button class="mic" id="talk" aria-label="Tap to talk to Vaani. Tap again to stop."><span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="tl">Tap and speak</span></span></button>
-  <p class="chipinfo" id="wake" aria-live="polite"></p>
-  <div class="lvl" id="lvl" aria-hidden="true"><i></i></div><p class="note" id="state" role="status"></p>
-  <div class="say" id="say" role="status" aria-live="polite">Say “Hey Vaani”, or tap the big button, then speak.</div><p class="heard" id="heard"></p>
-  <div class="banner" id="vnote" hidden></div><div class="yn" id="yn" hidden></div></section>
- <section class="card" aria-labelledby="h-bal"><h2 id="h-bal">Your balance</h2><div class="money"><div><div class="label" id="acl">Main account</div><div class="num" id="bal">…</div></div>
-  <button class="btn pinkb" id="hbal">🔊 Hear my balance</button></div></section>
- <section class="card" aria-labelledby="h-tx"><h2 id="h-tx">Recent payments</h2><ul class="tx" id="tx"><li>Loading…</li></ul><button class="btn alt full" id="htx">🔊 Hear recent payments</button></section>
+const TRY={en:["What is my balance?","Send 300 rupees to 98476 54321","Send 412 rupees to Ashok Kumar","Last transactions"],
+ ml:["Ente balance ethra aanu?","Priya-kku 412 roopa ayakkanam","Last transactions paranju tharamo?"]};
+async function home(start){view(`${topbar(true)}
+ <section class="stage" aria-labelledby="h-talk">
+  <div class="stage-top"><h2 class="vlabel" id="h-talk"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Vaani says</h2><p class="wake" id="wake" aria-live="polite"></p></div>
+  <div class="say" id="say" role="status" aria-live="polite">Say “Hey Vaani”, or tap the big button, then speak.</div>
+  <p class="heard" id="heard"></p><p class="meta" id="state" role="status"></p><div class="lvl" id="lvl" aria-hidden="true"><i></i></div>
+  <div class="banner" id="vnote" hidden></div>
+  <div class="yn" id="yn" hidden></div><div class="answer" id="answer"></div>
+  <div class="try" id="try"><p class="meta">You can say</p><div class="try-row" id="tryrow"></div></div>
+ </section>
+ <div class="more"><div>
+ <section class="card" aria-labelledby="h-tx"><h2 id="h-tx">Recent payments</h2><ul class="tx" id="tx"><li class="empty">Loading…</li></ul><button class="btn alt full" id="htx">${ic("vol")}Hear recent payments</button></section>
+ </div><div>
+ <section class="card" id="people" aria-labelledby="h-ppl" hidden><h2 id="h-ppl">Pay again</h2><p class="note">Tap a name, then say the amount</p><div class="ppl" id="ppl"></div></section>
  <section class="card" id="mycards" aria-labelledby="h-mc"><h2 id="h-mc">My contacts</h2><p class="note" id="mcn"></p>
-  <button class="btn alt full" id="mcpick" hidden>📇 Add from phone contacts</button><button class="btn alt full" id="mcadd" aria-expanded="false" aria-controls="mcform">➕ Add a contact by hand</button>
+  <button class="btn alt full" id="mcpick" hidden>${ic("book")}Add from phone contacts</button><button class="btn alt full" id="mcadd" aria-expanded="false" aria-controls="mcform">${ic("add")}Add a contact by hand</button>
   <div id="mcform" hidden><label class="l" for="mcname">Name</label><input id="mcname" type="text" autocomplete="off"><label class="l" for="mcnum">Mobile number</label>
   <input id="mcnum" type="tel" inputmode="numeric" maxlength="16" autocomplete="off" aria-describedby="mcupi"><p class="note" id="mcupi" aria-live="polite"></p><button class="btn full" id="mcsave">Save contact</button></div>
   <button class="btn alt full" id="mcclear" hidden>Forget my phone contacts</button></section>
- <details><summary>Pay without speaking</summary><div class="card"><label class="l" for="q">Find a person or shop (name or mobile number)</label><input id="q" type="text" autocomplete="off">
-  <button class="btn alt full" id="find">Search</button><div class="res" id="res"></div><div id="amtbox" hidden><label class="l" for="amt">Amount in rupees</label><input id="amt" type="number" min="1" inputmode="numeric"><button class="btn full" id="prep">Prepare payment</button></div></div></details>
- <details><summary>Try phrases without a microphone</summary><div class="card"><div class="row" id="chips"></div><label class="l" for="txt">Type what you would say</label><input id="txt" type="text" autocomplete="off"><button class="btn alt full" id="send">Send</button></div></details>
- <p class="note">Understanding: rule-based demo. Payments: test money through a UPI sandbox (UPI names and reference numbers are simulated), approved with your PIN, or with your fingerprint or face if you turn it on (checked by your phone; Vaani never sees it). When Whisper is on, your voice recordings are sent to OpenAI for transcription and are not stored by Vaani.</p>
- <nav class="bar" aria-label="Quick actions"><div><button data-act="bal"><b aria-hidden="true">₹</b>Balance</button><button data-act="tx"><b aria-hidden="true">☰</b>Recent</button><button data-act="send"><b aria-hidden="true">➤</b>Send money</button><button data-act="help"><b aria-hidden="true">✚</b>Help</button></div></nav>`);
+ <details><summary>Pay without speaking${ic("chev")}</summary><div class="card"><label class="l" for="q">Find a person or shop (name or mobile number)</label><input id="q" type="text" autocomplete="off">
+  <button class="btn alt full" id="find">${ic("search")}Search</button><div class="res" id="res"></div><div id="amtbox" hidden><label class="l" for="amt">Amount in rupees</label><input id="amt" type="number" min="1" inputmode="numeric"><button class="btn full" id="prep">Prepare payment</button></div></div></details>
+ <details><summary>Try phrases without a microphone${ic("chev")}</summary><div class="card"><div class="row" id="chips"></div><label class="l" for="txt">Type what you would say</label><input id="txt" type="text" autocomplete="off"><button class="btn alt full" id="send">Send</button></div></details>
+ </div></div>
+ <footer class="foot"><p id="eng"></p><p>Test money only. Payments go through a UPI sandbox: the names at the bank and the UPI reference numbers are simulated.</p>
+  <p>Payments are approved with your PIN, or with your fingerprint or face if you turn it on. Your phone checks it; Vaani never sees it.</p>
+  <p>Understanding: rule-based demo. When Whisper is on, your voice recordings are sent to OpenAI for transcription and are not stored by Vaani.</p></footer>
+ <nav class="bar" aria-label="Talk to Vaani, and quick actions"><div><button data-act="bal">${ic("wallet",24)}Balance</button><button data-act="tx">${ic("hist",24)}Recent</button>
+  <button class="mic" id="talk" aria-label="Tap to talk to Vaani. Tap again to stop."><span class="disc">${ic("mic",36)}</span><span id="tl">Tap and speak</span></button>
+  <button data-act="send">${ic("send",24)}Send</button><button data-act="help">${ic("help",24)}Help</button></div></nav>`,true);
+ tryChips();
  setChip();wakeChip();EX.forEach(e=>{const b=document.createElement("button");b.className="btn alt small";b.textContent=e;b.onclick=()=>turn(e,1);$("#chips").append(b)});
  const nz=document.createElement("button");nz.className="btn alt small";nz.textContent="Simulate noise";nz.onclick=()=>turn("mmm krrr",.3);$("#chips").append(nz);
  $("#talk").onclick=()=>{if(FINISH&&FINISH())return;if(ACTIVE){stopAll();startWake();return}
+  if(ASKING){stopWake();ACTIVE=true;SILENT=0;SAID=1;listen();return}   // Vaani asked something: the tap is to answer it
   stopWake();ACTIVE=true;SILENT=0;SAID=0;mode("idle");api("/api/turn",{start:true}).then(handle).catch(relogin)};
  const ask={bal:"What is my balance?",tx:"Last transactions",help:"I need help"};
- $("#hbal").onclick=()=>turn(ask.bal,1);$("#htx").onclick=()=>turn(ask.tx,1);
- $$(".bar [data-act]").forEach(b=>b.onclick=()=>{const a=b.dataset.act;if(a==="send"){$("details").open=true;$("#q").focus();$("#q").scrollIntoView({block:"center"});speak("Say who you want to pay, or search below.")}else turn(ask[a],1)});
+ $("#htx").onclick=()=>{window.scrollTo(0,0);turn(ask.tx,1)};
+ $$(".bar [data-act]").forEach(b=>b.onclick=()=>{const a=b.dataset.act;window.scrollTo(0,0);if(a==="send")sayThis("Send money");else if(a==="help")sayThis(ask.help);else turn(ask[a],1)});   // Send and Help ask a question back, so Vaani listens for the answer
  $("#send").onclick=()=>{const v=$("#txt").value.trim();if(v){$("#txt").value="";turn(v,1)}};$("#txt").onkeydown=e=>{if(e.key==="Enter")$("#send").click()};
  $("#find").onclick=find;$("#q").onkeydown=e=>{if(e.key==="Enter")find()};
  $("#prep").onclick=async()=>{const a=parseInt($("#amt").value);if(!a){speak("Please enter an amount.");return}try{handle(await api("/api/pay/prepare",{contact_id:SEL,amount:a}))}catch(e){relogin(e)}};
@@ -476,7 +697,7 @@ async function home(start){view(`<div class="top"><div class="brand"><div class=
  let upiQ=0;$("#mcnum").oninput=async()=>{const d=$("#mcnum").value.replace(/\D/g,"").replace(/^(91|0)(?=\d{10}$)/,""),out=$("#mcupi"),q=++upiQ;out.textContent="";
   if(!/^[6-9]\d{9}$/.test(d))return;out.textContent="Checking UPI…";
   try{const r=await api("/api/upi/resolve?handle="+d);if(q!==upiQ)return;
-   out.textContent=!r.found?"This number is not on UPI.":r.name?`✓ On UPI: ${r.name}${r.bank?" · "+r.bank:""}`:"Test UPI account. No name is registered for this number."}
+   out.innerHTML=!r.found?"This number is not on UPI.":r.name?`<span class="okline">${ic("badge")}On UPI: <b>${esc(r.name)}</b>${r.bank?" · "+esc(r.bank):""}</span>`:"Test UPI account. No name is registered for this number."}
   catch(e){if(q===upiQ)out.textContent=e.status===503?"UPI could not be reached.":""}};
  $("#mcclear").onclick=async()=>{if(!confirm("Forget all your phone contacts in Vaani? Your payment history stays."))return;
   try{await api("/api/contacts/mine/clear",{});U.mc=0;mcNote();$("#say").textContent=tx("mc_forget");speak(tx("mc_forget"))}catch(e){relogin(e)}};
@@ -485,23 +706,59 @@ async function home(start){view(`<div class="top"><div class="brand"><div class=
  try{const r=await api("/api/turn",{start:true,first:start==="new"});$("#say").textContent=r.say;await speak(r.say,r.lang,null,r.say_en)}catch(e){return relogin(e)}
  if(WAKE&&$("#talk")){ACTIVE=true;SILENT=0;SAID=0;listen()}else startWake()}   // "What would you like to do today?" is answered without a tap
 let SEL=null;
-async function refresh(){try{const [m,h]=await Promise.all([api("/api/me"),api("/api/history")]);ENG=m.engines||ENG;UPIL=(m.upi||{}).label||"";setChip();U.bio=!!m.bio;U.mc=m.my_contacts||0;mcNote();$("#bal").textContent=rupee(m.balance);$("#acl").textContent=m.account+" account";
- $("#tx").innerHTML=h.items.length?h.items.slice(0,5).map(i=>{const s=SMAP[i.status]||["",i.status],d=new Date(i.created*1000).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
-  return `<li><div class="av" aria-hidden="true">${esc(i.name[0])}</div><div><div class="who">${esc(i.name)}</div><div class="when">${d}</div>${i.rrn?`<div class="when">UPI ref ${esc(i.rrn)}</div>`:""}</div><div class="amt">${rupee(i.amount)}</div><div style="text-align:right;grid-column:2/4"><span class="st ${i.status}">${s[0]} ${s[1]}</span></div></li>`}).join(""):`<li style="display:block"><p class="note">No payments yet. Say: “Send 100 rupees to Ashok Kumar”.</p></li>`}catch(e){}}
+async function refresh(){try{const [m,h]=await Promise.all([api("/api/me"),api("/api/history")]);ENG=m.engines||ENG;UPIL=(m.upi||{}).label||"";setChip();U.bio=!!m.bio;U.mc=m.my_contacts||0;Object.assign(U,{acct:m.account,masked:m.masked,vpa:m.vpa});mcNote();
+ if(!$("#tx"))return;HIST=h.items;const hs=$("#answer .hist");if(hs)hs.outerHTML=histHTML(HIST);
+ const seen=new Set(),ppl=h.items.filter(i=>i.status==="success"&&!seen.has(i.name)&&seen.add(i.name)).slice(0,4);   // people paid lately: tap one, then say the amount
+ $("#people").hidden=!ppl.length;$("#ppl").innerHTML="";
+ ppl.forEach(i=>{const b=document.createElement("button");b.className="person";b.innerHTML=`<span class="av" aria-hidden="true">${esc(i.name[0])}</span><span>${esc(i.name.split(" ")[0])}</span>`;b.setAttribute("aria-label","Pay "+i.name);b.onclick=()=>payTo(i.name);$("#ppl").append(b)});
+ $("#tx").innerHTML=h.items.length?h.items.slice(0,5).map(txRow).join("")
+  :`<li class="empty"><p class="note">No payments yet. Say: “Send 100 rupees to Ashok Kumar”.</p></li>`}catch(e){}}
+/* Tapping a suggestion or a person is the same as saying it: Vaani answers, then listens for the reply. */
+function sayThis(t){if(!$("#talk"))return;stopAll();stopWake();ACTIVE=true;SILENT=0;SAID=1;window.scrollTo(0,0);turn(t,1)}
+function payTo(name){sayThis("Send money to "+name)}
+function tryChips(){const row=$("#tryrow");if(!row)return;row.innerHTML="";
+ TRY[U.lang==="ml"?"ml":"en"].forEach(t=>{const b=document.createElement("button");b.textContent="“"+t+"”";b.onclick=()=>sayThis(t);row.append(b)})}
+let HIST=[],ASKING=false;   // ASKING: Vaani is waiting for an answer (who, how much, yes or no)
+const txRow=i=>{const s=SMAP[i.status]||["",i.status],d=new Date(i.created*1000).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
+ return `<li><div class="av" aria-hidden="true">${esc(i.name[0])}</div><div class="who">${esc(i.name)}</div><div class="amt num">${rupee(i.amount)}</div><div class="meta">${d}</div><div class="st ${i.status}">${s[0]?ic(s[0],16):""}${s[1]}</div>${i.rrn?`<div class="ref meta">UPI ref <span class="mono">${fmtRef(i.rrn)}</span></div>`:""}</li>`};
+const histHTML=items=>`<div class="ans hist"><p class="meta">Your last payments</p><ul class="tx">${items.slice(0,3).map(txRow).join("")||`<li class="empty"><p class="note">No payments yet</p></li>`}</ul></div>`;
+const balHTML=r=>`<section class="acct" aria-label="Your balance"><div class="acct-row"><span>${esc(r.account||U.acct||"Main")} account</span><span class="mono">${fmtAcct(U.masked)}</span></div>
+ <p class="acct-l">Your balance</p><div class="acct-fig num">${rupee(r.balance)}</div>
+ <div class="acct-id"><span>${esc(U.name||"")}</span><span>UPI ID <span class="mono">${esc(U.vpa||"")}</span></span></div></section>`;
+/* The person Vaani is about to pay: the name at the bank once UPI has answered, and a warning when the phone contact says otherwise. */
+const payeeHTML=(p,r)=>{const who=p.bank_name||p.name,amt=r.pending?r.pending.amount:p.amount;
+ return `<div class="ans payee">${p.differs?`<p class="warn">${ic("alert")}<span>Saved in your phone as <b>${esc(p.name)}</b>, but at the bank this number belongs to <b>${esc(p.bank_name)}</b></span></p>`:""}
+ <div class="payee-head"><div class="av" aria-hidden="true">${esc(who[0])}</div><div><div class="meta">${p.bank_name?"Name at the bank":p.mine?"In your phone contacts":"Found"}</div><div class="payee-name">${esc(who)}</div>
+  <div class="meta">${p.mine&&p.bank_name&&!p.differs?"Saved as "+esc(p.name)+" · ":""}${p.city?esc(p.city)+" · ":""}mobile ending <b class="mono">${esc(p.last4)}</b></div></div>${amt?`<div class="payee-amt num">${rupee(amt)}</div>`:""}</div>
+ ${p.vpa?`<dl class="rc-rows"><div><dt>UPI ID</dt><dd class="mono">${fmtVpa(p.vpa)}</dd></div>${p.bank?`<div><dt>Bank</dt><dd>${esc(p.bank)}</dd></div>`:""}</dl>`:""}</div>`};
+/* The receipt after a payment UPI answered: paid, declined by the bank, or still waiting for the bank. */
+const receiptHTML=x=>{const k=x.status==="success"?"ok":x.status==="processing"?"wait":"bad";
+ const when=new Date(x.at*1000).toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"});
+ return `<div class="rc ${k}"><div class="rc-head"><span class="rc-badge">${ic({ok:"check",wait:"clock",bad:"x"}[k],24)}</span><div><div class="rc-state">${{ok:"Paid",wait:"Waiting for the bank",bad:"Declined by the bank"}[k]}</div><div class="meta">${when}</div></div></div>
+  <div class="rc-amt num">${rupee(x.amount)}</div>${k==="bad"?`<p class="note">No money left your account</p>`:k==="wait"?`<p class="note">It will not be sent twice</p>`:""}
+  <dl class="rc-rows"><div><dt>To</dt><dd>${esc(x.to)}${x.to_vpa?`<span class="mono">${fmtVpa(x.to_vpa)}</span>`:""}</dd></div>
+  <div><dt>From</dt><dd>${esc(x.from)} account <span class="mono acn">${fmtAcct(x.masked)}</span><span class="mono">${esc(x.vpa)}</span></dd></div>
+  ${x.rrn?`<div><dt>UPI ref</dt><dd class="mono">${fmtRef(x.rrn)}</dd></div>`:""}</dl>
+  <button class="btn alt full" id="rcdone">Done</button></div>`};
+/* What Vaani is talking about, shown under her words while she says them. */
+function showAnswer(r){const a=$("#answer");if(!a)return;
+ a.innerHTML=r.receipt?receiptHTML(r.receipt):r.payee?payeeHTML(r.payee,r):r.show==="balance"?balHTML(r):r.show==="history"?histHTML(HIST):"";
+ const t=$("#try");if(t)t.hidden=!!r.receipt||(!!r.state&&r.state!=="IDLE");   // between questions: what else she understands
+ const d=$("#rcdone");if(d)d.onclick=()=>{a.innerHTML="";if(t)t.hidden=false;$("#talk").focus()}}
 async function find(){const q=$("#q").value.trim();if(!q)return;let r;try{r=await api("/api/contacts/search?q="+encodeURIComponent(q))}catch(e){return relogin(e)}
  $("#res").innerHTML=r.count?`<p class="note">${r.count} found${r.count>8?" (showing 8, add a city or surname)":""}</p>`:`<p class="err">Not found in your contacts or the demo directory.</p>`;
- r.results.forEach(c=>{const b=document.createElement("button");b.className="btn alt";b.textContent=`${c.name}, ${c.where||c.city}, mobile ending ${c.last4}`;
+ r.results.forEach(c=>{const b=document.createElement("button");b.className="pick";b.innerHTML=`<span class="pick-name">${esc(c.name)}</span><span class="meta">${esc(c.where||c.city)} · mobile ending <b class="mono">${esc(c.last4)}</b></span>`;b.setAttribute("aria-label",`${c.name}, ${c.where||c.city}, mobile ending ${c.last4}`);
   b.onclick=()=>{SEL=c.id;$("#amtbox").hidden=false;$("#amt").focus();speak(`${c.name} selected. Enter the amount.`)};$("#res").append(b)});
  speak(r.count?`${r.count} contacts found.`:"Not found in your contacts or the demo directory.")}
 function choices(r){const y=$("#yn");if(!y)return;y.innerHTML="";y.hidden=true;let opts=[];
  if(r.state==="VERIFY"||r.state==="HELP_CONFIRM")opts=[["Yes","yes"],["No","no"]];else if(r.state==="PICK")opts=[["1","one"],["2","two"],["3","three"]];
  opts.forEach(([t,v])=>{const b=document.createElement("button");b.className="btn"+(t==="No"?" alt":"");b.textContent=t;b.onclick=()=>{stopAudio();hush();turn(v,1)};y.append(b)});y.hidden=!opts.length}
-async function handle(r){if(!$("#say"))return;if(r.lang)U.lang=r.lang;if(r.bio!=null)U.bio=r.bio;$("#say").textContent=r.say;$("#say").lang=U.lang==="ml"?"ml":"en";if(r.balance!=null)$("#bal").textContent=rupee(r.balance);
+async function handle(r){if(!$("#say"))return;if(r.lang)U.lang=r.lang;if(r.bio!=null)U.bio=r.bio;$("#say").textContent=r.say;$("#say").lang=U.lang==="ml"?"ml":"en";$("#say").classList.toggle("long",r.say.length>90);ASKING=!!r.state&&r.state!=="IDLE";showAnswer(r);tryChips();
  choices(r);refresh();
  if(r.needs_pin&&r.pending){const p=r.pending;await speak(r.say,null,null,r.say_en);
   if(U.bio&&window.PublicKeyCredential){mode("think");try{return handle(await bioPay(p.id))}   // the phone asks for the fingerprint or face
    catch(e){if(e.status===401||e.status===403)return relogin(e);const m=tx("bio_fail");$("#say").textContent=m;await speak(m)}}
-  keypad(`PIN to pay ${rupee(p.amount)} to ${p.to}`,"Type your PIN. Never say it aloud.",pin=>confirmPay(p.id,pin),()=>cancelPay(p.id));return}
+  keypad("Enter your PIN","Type it on the keypad. Never say your PIN aloud.",pin=>confirmPay(p.id,pin),()=>cancelPay(p.id),p);return}
  if(r.show==="contacts"){const k=$("#mcpick:not([hidden])")||$("#mcadd");if(k){k.scrollIntoView({block:"center"});k.focus()}}
  if(r.end)ACTIVE=false;   // "thank you" / "bye": back to listening for "Hey Vaani"
  await speak(r.say,null,null,r.say_en);mode("idle");if(ACTIVE)listen();else startWake()}
@@ -520,7 +777,7 @@ function openSettings(){const d=$("#set");stopAll();stopWake();const set=(n,v)=>
  const cur=()=>{const s=$("[name=s_speak]:checked").value;return {speak:s,lang:replyLang(s),rate:+$("[name=s_rate]:checked").value}};
  const bioUI=async()=>{const can=await bioAvail(),b=$("#s_bio");
   $("#s_bion").textContent=U.bio?"On: approve payments with your fingerprint or face. Your PIN still works.":can?"Off: payments are approved with your PIN.":"This phone or browser cannot use fingerprint or face here. Payments are approved with your PIN.";
-  b.hidden=!U.bio&&!can;b.textContent=U.bio?"Turn off fingerprint or face":"👆 Turn on fingerprint or face";
+  b.hidden=!U.bio&&!can;b.innerHTML=U.bio?"Turn off fingerprint or face":ic("finger")+"Turn on fingerprint or face";
   b.onclick=async()=>{try{if(U.bio){await api("/api/passkey/remove",{});U.bio=false;speak(tx("bio_off"))}else{await bioRegister();speak(tx("bio_on"))}}
    catch(e){if(e.status===401||e.status===403){d.close();return relogin(e)}speak(e.name==="NotAllowedError"?tx("bio_skip"):e.message)}bioUI()}};bioUI();
  $("#s_sample").onclick=()=>{const c=cur();speak(P.sample[c.lang==="ml"?1:0],c.lang,c.rate)};

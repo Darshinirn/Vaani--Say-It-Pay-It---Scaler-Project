@@ -524,3 +524,32 @@ def test_older_databases_get_upi_reference_numbers():
     path = os.path.join(tempfile.mkdtemp(), "old2.db"); d = sqlite3.connect(path)
     d.executescript("create table transfers(id text primary key, pending_id text, from_account text, to_account text, amount integer, status text, created real);")
     vaani.migrate(d); assert "rrn" in [r[1] for r in d.execute("pragma table_info(transfers)")]; d.close()
+
+def test_a_payment_comes_with_a_receipt_naming_the_payee_at_the_bank():
+    h = login(); m = me(h); assert m["vpa"] == "9000000001@vaani" and re.fullmatch(r"X+\d{4}", m["masked"]), m
+    say(h, "Send 500 rupees to 98476 54321"); r = say(h, "yes"); pend = r["pending"]["id"]
+    rc = pay(h, pend, "2468")["receipt"]
+    assert rc["status"] == "success" and rc["amount"] == 500 and rc["to"] == "Priya Nair" and rc["to_vpa"] == "9847654321@vaani", rc
+    assert rc["rrn"] == rrn_of(pend) and rc["vpa"] == "9000000001@vaani" and rc["masked"] == m["masked"] and rc["from"] == m["account"], rc
+    say(h, "Send 100 rupees to 6000000002"); r = say(h, "yes"); rc = pay(h, r["pending"]["id"], "2468")["receipt"]
+    assert rc["status"] == "declined" and rc["to"] == "Test Payee Declined" and not rc["rrn"], rc
+    say(h, "Send 100 rupees to 6000000001"); r = say(h, "yes"); r = pay(h, r["pending"]["id"], "0000")
+    assert r["result"] == "badpin" and r["receipt"] is None, r
+
+def test_the_page_is_told_what_vaani_is_talking_about():
+    h = login(); add_mine(h, [{"name": "Electricity Office", "tel": ["98476 54321"]}])
+    assert say(h, "What is my balance?")["show"] == "balance"
+    assert say(h, "Last transactions")["show"] == "history"
+    r = say(h, "Send 300 rupees to Electricity Office"); p = r["payee"]
+    assert p["name"] == "Electricity Office" and p["bank_name"] == "Priya Nair" and p["differs"] and p["mine"], p
+    assert p["last4"] == "4321" and p["vpa"] == "9847654321@vaani" and p["amount"] == 300, p
+    r = say(h, "yes"); assert r["needs_pin"] and r["payee"]["bank_name"] == "Priya Nair", r
+    say(h, "cancel"); r = say(h, "Send 100 rupees to Ashok Kumar"); p = r["payee"]
+    assert p["name"] == "Ashok Kumar" and not p["differs"] and not p["mine"] and len(p["last4"]) == 4, p
+    assert say(h, "no")["payee"] is None
+
+def test_opening_the_app_again_forgets_an_unanswered_question():
+    h = login(); assert say(h, "Send 300 rupees to Ashok Kumar")["state"] == "VERIFY"
+    r = c.post("/api/turn", json={"start": True}, headers=h).json()   # the app is opened again: "What would you like to do today?"
+    assert r["state"] == "IDLE" and r["payee"] is None, r
+    r = say(h, "yes"); assert not r["needs_pin"] and r["state"] == "IDLE", r

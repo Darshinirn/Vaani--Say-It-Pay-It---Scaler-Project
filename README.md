@@ -1,7 +1,7 @@
 # Vaani: Say it, Pay it. Voice payments for elderly, rural and low-vision users (prototype)
 
 Speak to check your balance, hear recent payments (with status), find a person or shop, and send money, in
-**Malayalam, English or Manglish**. Vaani listens and answers aloud in the one language each user chooses at sign-up.
+**Malayalam, Hindi, English, Manglish or Hinglish**. Vaani listens and answers aloud in the one language each user chooses at sign-up.
 Pay a **mobile number** and hear the **name registered at the bank** first, as UPI apps show it; pay the people in
 **your own phone contacts**; approve with your **fingerprint or face** (or the PIN).
 **Test money only. No real bank, no real UPI money, no real SMS.**
@@ -45,11 +45,11 @@ With a key it says "Voice recognition: Whisper".
 (Install: `winget install --id Cloudflare.cloudflared` on Windows, `brew install cloudflared` on macOS.)
 
 ### Which browser
-| Device and browser | Talking to Vaani | Vaani speaking Malayalam |
+| Device and browser | Talking to Vaani | Vaani speaking Malayalam or Hindi |
 |---|---|---|
-| Android phone, **Chrome** (best) | English and Malayalam | Yes, natural Google voice (may need a one-time voice download) |
+| Android phone, **Chrome** (best) | English, Malayalam and Hindi | Yes, natural Google voice (may need a one-time voice download) |
 | Laptop, **Microsoft Edge** | Expected to work (not tested by voice) | Yes, natural Microsoft voice (Sobhana), picked automatically |
-| Laptop, **Chrome** | Yes | No Malayalam voice: replies show in Malayalam and are spoken in English, with a tip to use Edge or Android |
+| Laptop, **Chrome** | Yes | No Malayalam voice: replies show in Malayalam and are spoken in English, with a tip to use Edge or Android. Hindi uses Chrome's Google Hindi voice when the browser has it |
 | iPhone / iPad, Safari | May work with Siri & Dictation on (not tested) | Depends on iOS voices |
 | Firefox | No speech recognition: use the typing box and buttons | English yes |
 
@@ -61,13 +61,14 @@ Every page can be answered by voice or by tapping. When Vaani hears what a page 
 1. Vaani greets in **English**. Say or type **any 10-digit mobile number** ("nine triple zero, triple zero, double zero one" works).
 2. Say or type the demo code **1234** (clearly labelled TEST MODE; no SMS is sent).
 3. Vaani reads out the **fictional bank accounts** made for that number. Say "the second one", "two" or "savings".
-4. Say **your language** and, if you like, **the speed of Vaani's voice**, for example "Malayalam, slow". Vaani listens and
-   replies in that language (both mixed: it listens for Manglish and replies in Malayalam). "Hear a sample" plays it at that speed.
-   If the browser has no Malayalam voice, a note says so before you continue.
+4. Say **your language** and, if you like, **the speed of Vaani's voice**, for example "Hindi, slow". Vaani listens and
+   replies in that language: Malayalam, Hindi or English, or a mix with English: **Manglish** (replies in Malayalam) or
+   **Hinglish** (replies in Hindi). "Hear a sample" plays it at that speed.
+   If the browser has no voice for that language, a note says so before you continue.
 5. Say or confirm your name ("yes" or "no" is never taken as a name), optionally name an emergency contact and say their
    number (asked again if not all ten digits are heard; "skip" leaves it out), then create a 4-digit PIN on the keypad.
 On this device the login is remembered for a day, so a returning user goes straight to the home screen.
-To change the language later, open **Settings**, or say "change language to Malayalam".
+To change the language later, open **Settings**, or say "change language to Malayalam" or "Hindi mein baat karo".
 
 ## Home screen
 Built around the conversation, in large type for low vision. The first screen is Vaani talking:
@@ -81,7 +82,7 @@ Built around the conversation, in large type for low vision. The first screen is
   - the **receipt** after every payment UPI answers: Paid, Declined by the bank, or Waiting for the bank, with the amount,
     who was paid (their name at the bank and UPI ID), the account it came from and the 12-digit UPI reference.
 - **Yes / No** and **1 2 3** buttons when Vaani asks a question.
-- **"You can say"**: phrases to try, in English or Manglish. Tapping one is the same as saying it.
+- **"You can say"**: phrases to try, in the chosen language (Manglish, or Hindi and Hinglish). Tapping one is the same as saying it.
 - **A dock at the bottom**: the big **mic button** in the middle (it shows Listening, Thinking or Speaking), with Balance,
   Recent, Send and Help on either side. Send makes Vaani ask "Who should I send it to?". If Vaani has asked something,
   tapping the mic answers it; otherwise it starts a new conversation.
@@ -105,7 +106,7 @@ turns this off; then the big button starts each conversation.
 
 Listening is built for slow speakers: Vaani keeps listening through short pauses, shows the words as they are heard,
 starts listening only after it has finished speaking, and sends what you said after the chosen wait (or when you tap
-the big button). Many ways of saying yes and no are understood, in English, Malayalam and Manglish.
+the big button). Many ways of saying yes and no are understood, in English, Malayalam, Manglish, Hindi and Hinglish ("haan", "हां", "nahi ji").
 
 ## A payment, step by step
 1. You say: "Priya-kku 412 roopa ayakkanam" (or "Send 412 rupees to Ashok Kumar").
@@ -120,7 +121,8 @@ the big button). Many ways of saying yes and no are understood, in English, Mala
    A repeated request never debits twice; a payment the bank has not answered yet is asked about, never sent again.
    Only then does Vaani announce success, the last four digits of the reference, and the new balance.
 Limits: Rs 5,000 per payment, Rs 10,000 per day. Scam words (KYC, police, OTP, arrest, blocked) stop the flow.
-Amounts can be digits, English words ("twelve hundred") or Malayalam/Manglish words ("ആയിരത്തി അഞ്ഞൂറ്", "aayirathi anjnooru").
+Amounts can be digits, English words ("twelve hundred") Malayalam/Manglish words ("ആയിരത്തി അഞ്ഞൂറ്", "aayirathi anjnooru")
+or Hindi/Hinglish words ("पांच सौ", "paanch sau", "ढाई सौ" = 250, "डेढ़ हज़ार" = 1500). "bhej do" and "ek baar" are not read as amounts.
 If an amount is unclear, Vaani asks instead of guessing.
 
 ## Pay a mobile number: hear the name at the bank first (UPI)
@@ -162,7 +164,7 @@ which one is in use ("Payments: Vaani UPI sandbox").
 **My contacts** on the home screen: on an **Android phone in Chrome**, "Add from phone contacts" opens the phone's own
 contact picker. You choose who; Vaani keeps only the name and one mobile number (up to 50); a website can never read the
 whole address book. Other browsers (iPhone, laptops) show "Add a contact by hand". When you name someone, Vaani looks in your
-contacts first, in English or Malayalam script ("അമ്മ" finds "Amma", "Priya-kku" finds "Priya Chechi"). Saying "add contact"
+contacts first, in English, Malayalam or Hindi script ("അമ്മ" finds "Amma", "Priya-kku" finds "Priya Chechi", "प्रिया नायर को" finds Priya Nair). Saying "add contact"
 points to the button. "Forget my phone contacts" removes them (payment history stays).
 
 ## Fingerprint or face
@@ -173,11 +175,30 @@ challenge and a counter that catches copied keys. **Vaani never sees a fingerpri
 cancelled, the PIN keypad opens. Settings → "Fingerprint or face" turns it on or off. It needs an `https://` link or
 `http://localhost` (browsers refuse passkeys on `127.0.0.1`).
 
+## Only my voice
+So that a TV or someone nearby cannot start Vaani, it can learn the owner's voice. In **Settings → Only my voice**, tap
+"Teach Vaani my voice" and say three short sentences after Vaani ("Hey Vaani, what is my balance?" and two more, in your
+language). From then on, hands-free answers only that voice: another voice saying "Hey Vaani" gets "Sorry, I answer only
+Lakshmi's voice. Lakshmi can tap the big button to talk" (said aloud at most once a minute, then only shown). "Test my voice"
+says whether a sentence sounds like you and shows the match. "Turn off and forget my voice" deletes it.
+- **What is checked.** On a laptop (Chrome, Edge) the voice that said "Hey Vaani" is checked while the browser recognises the
+  words. On Android, Chrome's recogniser keeps the microphone to itself, so the request after "Hey Vaani" is recorded and
+  checked before it is sent to Whisper. That needs `OPENAI_API_KEY`. Without it, hands-free pauses on Android while the
+  voice check is on, and Settings says so.
+- **What is not checked.** Once your voice starts a conversation, Vaani follows it until it ends. A tap on the big button,
+  or any button, always works. Every payment still needs the PIN or fingerprint, because a recording of your voice could pass a voice check.
+- **Private.** The check runs in the browser: the WeSpeaker ResNet34 model (VoxCeleb, CC BY 4.0) on ONNX Runtime Web
+  (MIT), both in `static/voice/` with their notices. The voiceprint, 256 numbers, stays in this browser on this device.
+  No audio is sent anywhere for the check. About 41 MB downloads once, the first time the check is used. A check takes about
+  0.2 s on a laptop.
+- **How sure.** A new sentence is compared with the taught voice (cosine similarity). It needs 40 to 50%, set from how steady
+  your voice was while teaching. In tests with synthetic voices, the taught voice scored 68 to 94% and other voices 7 to 36%.
+
 ## Speech: Whisper or browser
 | | With `OPENAI_API_KEY` | Without a key |
 |---|---|---|
-| Vaani listens | Records in the browser, sends audio to the server, which calls OpenAI Whisper (`whisper-1`) with a hint prompt of banking words and Manglish. The key never reaches the browser. | Browser speech recognition (Chrome) |
-| Vaani speaks | Device voice first; the server voice (`tts-1`) only when the device has no Malayalam voice | Device voice (natural Malayalam in Edge and Android Chrome). With no Malayalam voice, the reply shows in Malayalam and its English twin is spoken, with a notice |
+| Vaani listens | Records in the browser, sends audio to the server, which calls OpenAI Whisper (`whisper-1`) with a hint prompt of banking words and Manglish (Hindi for Hindi and Hinglish speakers, so their words come back in Devanagari). The key never reaches the browser. | Browser speech recognition (Chrome) |
+| Vaani speaks | Device voice first; the server voice (`tts-1`) only when the device has no Malayalam or Hindi voice | Device voice (natural Malayalam in Edge and Android Chrome). With no voice for the language, the reply shows in Malayalam or Hindi and its English twin is spoken, with a notice |
 | Failure | A "key not set" or "service unavailable" notice, then automatic fallback to the browser | |
 Voice recordings are sent to OpenAI only when a key is set, and Vaani does not store them.
 
@@ -209,8 +230,8 @@ Model names can change over time: change the variables, not the code.
 | http://localhost:8000 does not load, but Docker says the container is running | Try **http://127.0.0.1:8000**. Some Windows PCs have another program on port 8000 for IPv6 `localhost`. |
 | `port is already allocated` | Another program uses port 8000. Change `"8000:8000"` to `"8080:8000"` in `docker-compose.yml` and open http://localhost:8080. |
 | Microphone not working | Click the icon left of the address bar → Microphone → Allow. On a phone, use an `https://` link. |
-| Vaani speaks English while the screen shows Malayalam | The browser has no Malayalam voice (Chrome on a laptop). Open Vaani in Microsoft Edge, or Chrome on Android, for a natural Malayalam voice. |
-| It hears me wrong | Check the "You said" line. In Settings, set "I will speak in" to the language you actually speak. Use the Yes / No buttons if needed. |
+| Vaani speaks English while the screen shows Malayalam or Hindi | The browser has no voice for that language (for Malayalam: Chrome on a laptop). Open Vaani in Microsoft Edge, or Chrome on Android, for a natural Malayalam voice. |
+| It hears me wrong | Check the "You said" line. In Settings, set "Your language" to the language you actually speak (Hinglish if you mix Hindi and English). Use the Yes / No buttons if needed. |
 | It stops listening too early or waits too long | Settings → "Wait after I stop talking": Short / Normal / Long. You can also tap the big button when you finish. |
 | "Please log in again" | The login expired (after 24 hours) or the server's `VAANI_SECRET` changed. Log in again with code `1234`; your account comes back. |
 | "Hey Vaani" does nothing | Keep the Vaani page open and in front, and look for the green dot next to "Say “Hey Vaani” to start" at the top of the conversation. Check that Settings → Hands-free is on. Tapping the big button always works. |
@@ -221,20 +242,22 @@ Model names can change over time: change the variables, not the code.
 
 ## Tests
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q      # 98 tests
+pip install -r requirements-dev.txt && python -m pytest -q      # 121 tests
 ```
 They cover the 14 acceptance scenarios (sign-up, login, balance from the database, contact search, the Rs 412 transfer, both balances,
 history, insufficient balance, wrong PIN and lockout, ambiguous recipient, cancellation, no double debit, manual fallback),
-language preferences, any-number sign-up, amount parsing in English, Malayalam and Manglish, yes/no understanding,
-English words, names and numbers written in Malayalam script, the Whisper and voice endpoints (with a mocked OpenAI),
+language preferences, any-number sign-up, amount parsing in English, Malayalam, Manglish, Hindi and Hinglish, yes/no understanding,
+English words, names and numbers written in Malayalam or Devanagari script, choosing Hindi by voice or in Settings, the Whisper and voice endpoints (with a mocked OpenAI),
 every step of sign-up and a payment landing on a fresh server copy (as on Vercel), including tampered state and forged logins,
-"thank you" ending a conversation (but never a payment in progress), and the first-time welcome.
+"thank you" ending a conversation (but never a payment in progress), the first-time welcome, and the voice check's files being served with the types browsers need.
 Phone contacts (found first, in both scripts, private to their owner, forgotten on request), fingerprint approval with a
 software passkey that signs like a phone (and every forged, replayed or copied signature refused), and UPI: paying a spoken
 number after hearing the name at the bank, the warning when a saved name differs, declined and late bank answers (never paid
 twice), any rail plugged in by subclassing, the Cashfree adapter against a mocked Cashfree, and older databases upgraded in place.
 The hands-free sign-up, "Hey Vaani", phone contacts (with a simulated contact picker), fingerprint approval (with a
 simulated authenticator) and the UPI flows were also run end to end in Chrome with a simulated microphone.
+"Only my voice" was run in Chrome with a simulated microphone playing synthetic voices: teaching, "Test my voice", the
+"Hey Vaani" check on a laptop, and the recorded-request check used on Android. The owner's voice was let in each time and the others refused.
 
 ## Honest limits
 - `docker compose up --build` was run and checked on Windows 11 with Docker Desktop (page, health check, a full payment, and
@@ -242,17 +265,21 @@ simulated authenticator) and the UPI flows were also run end to end in Chrome wi
   Whisper and the server voice were tested with a mocked OpenAI, not a live key.
 - "Hey Vaani" uses the browser's own speech recognition, so it works only while the Vaani page is open and in front, and
   only in browsers with speech recognition (Chrome, Edge). It has been tested with a simulated microphone, not yet with many real voices.
-- Malayalam accuracy on real Kerala accents has not been measured. Understanding is rule-based, not a language model, so unusual phrasing can be missed.
-- Malayalam spellings of names and cities are matched from a fixed list. Malayalam wording in prompts should be reviewed by a native speaker.
+- Malayalam and Hindi accuracy on real accents has not been measured. Understanding is rule-based, not a language model, so unusual phrasing can be missed.
+- Malayalam and Hindi spellings of names and cities are matched from a fixed list. Malayalam and Hindi wording in prompts should be reviewed by native speakers.
+- Hindi and Hinglish were tested by typing (and in Chrome with Hindi text), not yet with real Hindi speech.
 - The bank, contacts and accounts are fictional. The OTP is a fixed demo code. SQLite per server copy, with each browser
   carrying its own signed state: fine for a demo, not production security (that needs a shared database).
 - UPI is a sandbox: the names it returns are the fictional directory's, and reference numbers are generated. The Cashfree
   adapter has not been run against Cashfree's live sandbox yet. Real money needs a sponsor bank (no public NPCI sandbox exists).
 - The phone contact picker works only in Chrome on Android. Fingerprint or face was tested with a simulated authenticator
   in the browser and in the tests, not yet on many real phones.
+- "Only my voice" has been tested only with synthetic voices, not yet with real people, accents, colds, noisy rooms, or
+  on Android phones. The match threshold may need tuning with real voices. A voice check can be fooled by a recording, so
+  it only decides who may start Vaani hands-free; payments always need the PIN or fingerprint.
 - Not built: real UPI money, real SMS or emergency calls, Supabase, a language model.
 
 ## Files
 `app.py` backend, conversation, ledger, passkeys, Whisper and voice endpoints · `upi.py` UPI rails (sandbox, Cashfree,
-NPCI skeleton) · `static/index.html` interface · `test_flow.py` tests ·
+NPCI skeleton) · `static/index.html` interface · `static/voice/` on-device voice check (`voiceid.js`, model, runtime, `NOTICE.txt`) · `test_flow.py` tests ·
 `Dockerfile`, `docker-compose.yml`, `.env.example`, `.dockerignore` · `requirements.txt`, `requirements-dev.txt` · `.vercelignore`

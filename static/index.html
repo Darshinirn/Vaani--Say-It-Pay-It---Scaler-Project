@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#F6F5F2">
 <title>Vaani: pay over UPI by speaking (test money)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Noto+Sans+Malayalam:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Noto+Sans+Malayalam:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* Passbook and bank ink: warm paper neutrals, one ink-blue accent, green only for "paid". Large type for low vision. */
 :root{--bg:#F6F5F2;--card:#FFFFFF;--raised:#EFEDE8;--sunk:#E4E1D9;--line:rgba(23,25,28,.10);--edge:#948F85;--edge2:#CDC8BE;
@@ -14,7 +14,7 @@
  --acc:#0B5E94;--acc-ink:#084A75;--acc-soft:#E3EDF5;
  --ok:#15703B;--okbg:#E6F3EA;--bad:#B42318;--badbg:#FBECEA;--wait:#7E4F00;--waitbg:#FAF0DC;
  --rc:12px;--rcard:16px;--rsheet:20px;--ease:cubic-bezier(.22,1,.36,1);
- --sans:"Atkinson Hyperlegible Next","Noto Sans Malayalam",system-ui,sans-serif;--mono:"Atkinson Hyperlegible Mono","Noto Sans Malayalam",ui-monospace,monospace}
+ --sans:"Atkinson Hyperlegible Next","Noto Sans Malayalam","Noto Sans Devanagari",system-ui,sans-serif;--mono:"Atkinson Hyperlegible Mono","Noto Sans Malayalam","Noto Sans Devanagari",ui-monospace,monospace}
 *{box-sizing:border-box}
 html{scroll-padding-bottom:112px;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 19px/1.5 var(--sans);min-height:100vh}
@@ -93,7 +93,7 @@ button,input,select{font:inherit;color:inherit}
 .dot.on{background:var(--ok)}
 .say{font-size:30px;line-height:1.3;font-weight:500;margin:16px 0 0;min-height:2.6em;max-width:24em}
 .say.long{font-size:24px}
-.say[lang=ml]{line-height:1.55}
+.say[lang=ml],.say[lang=hi]{line-height:1.55}
 .heard{color:var(--ink2);margin:12px 0 0;font-size:18px;min-height:1.5em}
 .heard:empty{min-height:0;margin:0}
 #state{margin:8px 0 0;font-size:16px}
@@ -101,6 +101,15 @@ button,input,select{font:inherit;color:inherit}
 .lvl{display:none;height:8px;border-radius:4px;background:var(--raised);max-width:240px;margin:8px 0 0;overflow:hidden}
 [data-mode=listen] .lvl{display:block}
 .lvl i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left;transform:scaleX(0)}
+.vteach{margin:12px 0;padding:16px;border-radius:var(--rc);background:var(--raised)}
+.vteach .vstep{font-size:15px;color:var(--ink2);margin:0 0 4px}
+.vteach .vsent{font-size:24px;line-height:1.35;font-weight:500;margin:0 0 12px}
+.vteach .vsent:empty,.vteach .vstep:empty{display:none}
+.vteach .vsent:lang(ml),.vteach .vsent:lang(hi){line-height:1.55}
+.vlvl{display:none;height:8px;border-radius:4px;background:var(--sunk);overflow:hidden;margin:0 0 8px}
+.vteach.rec .vlvl{display:block}
+.vlvl i{display:block;height:100%;background:var(--acc);transform-origin:left;transform:scaleX(0);transition:transform .1s}
+.btn:disabled{opacity:.5;cursor:default}
 .yn{display:flex;gap:12px;margin-top:16px}.yn .btn{flex:1;font-size:22px;min-height:64px}
 .banner{background:var(--waitbg);color:var(--wait);border-radius:var(--rc);padding:12px 16px;font-size:17px;margin:12px 0}
 .answer{margin-top:20px}
@@ -271,8 +280,10 @@ dialog::backdrop{background:rgba(23,25,28,.5)}
   <h2 id="sett">Settings</h2>
   <fieldset><legend>Your language</legend><p class="note">Vaani listens and replies in this language.</p>
     <label class="choice"><input type="radio" name="s_speak" value="ml"><span class="box"><b>Malayalam</b></span></label>
-    <label class="choice"><input type="radio" name="s_speak" value="en"><span class="box"><b>English</b></span></label>
-    <label class="choice"><input type="radio" name="s_speak" value="mixed"><span class="box"><b>Both mixed (Manglish)</b><small>Vaani replies in Malayalam</small></span></label></fieldset>
+  <label class="choice"><input type="radio" name="s_speak" value="mixed"><span class="box"><b>Manglish</b><small>Malayalam and English mixed. Vaani replies in Malayalam</small></span></label>
+  <label class="choice"><input type="radio" name="s_speak" value="hi"><span class="box"><b>Hindi</b></span></label>
+  <label class="choice"><input type="radio" name="s_speak" value="hinglish"><span class="box"><b>Hinglish</b><small>Hindi and English mixed. Vaani replies in Hindi</small></span></label>
+  <label class="choice"><input type="radio" name="s_speak" value="en"><span class="box"><b>English</b></span></label></fieldset>
   <fieldset><legend>Speed of Vaani's voice</legend><div class="seg">
     <label class="choice"><input type="radio" name="s_rate" value="0.8"><span class="box"><b>Slow</b></span></label>
     <label class="choice"><input type="radio" name="s_rate" value="1"><span class="box"><b>Normal</b></span></label>
@@ -280,6 +291,11 @@ dialog::backdrop{background:rgba(23,25,28,.5)}
   <fieldset><legend>Hands-free</legend><p class="note">On the home screen, Vaani listens for “Hey Vaani”.</p><div class="seg">
     <label class="choice"><input type="radio" name="s_wake" value="on"><span class="box"><b>On</b></span></label>
     <label class="choice"><input type="radio" name="s_wake" value="off"><span class="box"><b>Off</b></span></label></div></fieldset>
+  <fieldset><legend>Only my voice</legend><p class="note" id="s_vpn"></p>
+    <div class="vteach" id="s_vpt" hidden><p class="vstep" id="s_vpk"></p><p class="vsent" id="s_vps"></p><div class="vlvl" aria-hidden="true"><i id="s_vpl"></i></div><p class="note" id="s_vpm" role="status"></p></div>
+    <button class="btn alt full" id="s_vp">Teach Vaani my voice</button>
+    <button class="btn alt full" id="s_vptest" hidden>Test my voice</button>
+    <button class="btn alt full" id="s_vpoff" hidden>Turn off and forget my voice</button></fieldset>
   <fieldset><legend>Wait after I stop talking</legend><div class="seg">
     <label class="choice"><input type="radio" name="s_wait" value="1500"><span class="box"><b>Short</b></span></label>
     <label class="choice"><input type="radio" name="s_wait" value="2500"><span class="box"><b>Normal</b></span></label>
@@ -294,37 +310,54 @@ dialog::backdrop{background:rgba(23,25,28,.5)}
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
 let TOK="",U={name:"",lang:"en",speak:"mixed",rate:1},ENG={stt:false,tts:false,note:""},CUR="",ACCTS=[],ACTIVE=false,WAIT=+(store.get("vaani_wait")||2500),STOPREC=null,SRR=null,AUDIO=null,SILENT=0,VOICES=[],NOTED=false,LID=0,FINISH=null,UTTS=[];
-const P={ // spoken prompts: [English, Malayalam]. English is used until the user picks a language.
- welcome:["Namaskaram! Welcome to Vaani. I will help you with your banking activities using your voice. Let us set up your account.","നമസ്കാരം! വാണിയിലേക്ക് സ്വാഗതം. നിങ്ങളുടെ ശബ്ദം ഉപയോഗിച്ച് ബാങ്കിംഗ് കാര്യങ്ങളിൽ ഞാൻ സഹായിക്കാം. നമുക്ക് നിങ്ങളുടെ അക്കൗണ്ട് സജ്ജമാക്കാം."],
- mobile:["Please say or type your ten digit mobile number.","നിങ്ങളുടെ പത്തക്ക മൊബൈൽ നമ്പർ പറയുകയോ ടൈപ്പ് ചെയ്യുകയോ ചെയ്യൂ."],
- otp:["Say or type the test code. It is a demo code, 1 2 3 4, not a real SMS.","ടെസ്റ്റ് കോഡ് പറയുകയോ കീപാഡിൽ നൽകുകയോ ചെയ്യൂ. ഇത് ഡെമോ കോഡ് 1 2 3 4 ആണ്, യഥാർത്ഥ എസ്എംഎസ് അല്ല."],
- prefs:["Now choose your language. Say Malayalam, English, or both. You can also say slow or fast, for example: Malayalam, slow.","നിങ്ങളുടെ ഭാഷ പറയൂ: മലയാളം, ഇംഗ്ലീഷ്, അല്ലെങ്കിൽ രണ്ടും. വേഗം കുറയ്ക്കാൻ പതുക്കെ എന്നും പറയാം."],
- sample:["This is how I will sound. I will speak at this speed.","ഞാൻ ഇങ്ങനെയാണ് സംസാരിക്കുക. ഈ വേഗത്തിലാണ് ഞാൻ സംസാരിക്കുക."],
- about:["Please confirm your name. You can also add an emergency contact. I will call them only if you ask for help and confirm.","പേര് സ്ഥിരീകരിക്കൂ. വേണമെങ്കിൽ അടിയന്തര കോൺടാക്റ്റും ചേർക്കാം. നിങ്ങൾ സഹായം ചോദിച്ച് സ്ഥിരീകരിച്ചാൽ മാത്രമേ ഞാൻ അവരെ വിളിക്കൂ."],
- pin:["Create a four digit PIN on the keypad. Never say your PIN aloud.","കീപാഡിൽ നാലക്ക പിൻ ഉണ്ടാക്കൂ. പിൻ ഒരിക്കലും ഉറക്കെ പറയരുത്."],
- pin2:["Enter the same PIN again to confirm.","സ്ഥിരീകരിക്കാൻ അതേ പിൻ വീണ്ടും നൽകൂ."],
- pinbad:["The PINs did not match. Let us try again.","പിന്നുകൾ പൊരുത്തപ്പെട്ടില്ല. വീണ്ടും ശ്രമിക്കാം."],
- wait:["I will wait here. Say Hey Vaani, or tap the big button, when you are ready.","ഞാൻ ഇവിടെ കാത്തിരിക്കാം. തയ്യാറാകുമ്പോൾ ഹേ വാണി എന്ന് പറയൂ, അല്ലെങ്കിൽ വലിയ ബട്ടൺ തൊടൂ."],
- wake_hint:["Say Hey Vaani whenever you need me.","ആവശ്യമുള്ളപ്പോൾ ഹേ വാണി എന്ന് വിളിക്കൂ."],
- yes_q:["Yes, how can I help?","പറയൂ, എന്താണ് വേണ്ടത്?"],
- again:["Sorry, I did not catch that. Please say it again, or use the screen.","ക്ഷമിക്കണം, മനസ്സിലായില്ല. ഒന്നുകൂടി പറയൂ, അല്ലെങ്കിൽ സ്ക്രീൻ ഉപയോഗിക്കൂ."],
- ok:["Okay.","ശരി."],
- listening:["Listening… just speak.","കേൾക്കുന്നു… പറഞ്ഞോളൂ."],
- wake_on:["Say “Hey Vaani” to start","തുടങ്ങാൻ “ഹേ വാണി” എന്ന് പറയൂ"],
- wake_off:["Hands-free off: tap the mic","ഹാൻഡ്സ്-ഫ്രീ ഓഫ്: മൈക്ക് തൊടൂ"],
- bio_ask:["Would you like to approve payments with your fingerprint or face instead of typing your PIN? Say yes or no.","പിൻ ടൈപ്പ് ചെയ്യുന്നതിനു പകരം വിരലടയാളമോ മുഖമോ ഉപയോഗിച്ച് പേയ്മെന്റുകൾ അംഗീകരിക്കണോ? അതെ അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ."],
- bio_on:["Done. You can now approve payments with your fingerprint or face. Your PIN still works.","ശരി. ഇനി വിരലടയാളമോ മുഖമോ ഉപയോഗിച്ച് പേയ്മെന്റുകൾ അംഗീകരിക്കാം. പിൻ ഇപ്പോഴും ഉപയോഗിക്കാം."],
- bio_off:["Fingerprint and face approval is off. Payments are approved with your PIN.","വിരലടയാള അംഗീകാരം ഓഫാക്കി. ഇനി പിൻ ഉപയോഗിച്ച് അംഗീകരിക്കാം."],
- bio_skip:["Fingerprint was not set up. You can turn it on later in Settings. Your PIN works.","വിരലടയാളം സജ്ജമാക്കിയില്ല. പിന്നീട് സെറ്റിംഗ്സിൽ ഓണാക്കാം. പിൻ ഉപയോഗിക്കാം."],
- bio_tap:["Please tap the Yes button on the screen to turn on fingerprint or face.","വിരലടയാളം ഓണാക്കാൻ സ്ക്രീനിലെ Yes ബട്ടൺ തൊടൂ."],
- bio_fail:["Fingerprint or face did not work. Please type your PIN.","വിരലടയാളം പ്രവർത്തിച്ചില്ല. പിൻ ടൈപ്പ് ചെയ്യൂ."],
- mc_forget:["Your phone contacts were removed from Vaani. Your payment history stays.","ഫോൺ കോൺടാക്റ്റുകൾ വാണിയിൽ നിന്ന് മാറ്റി. ഇടപാട് ചരിത്രം അതുപോലെ ഉണ്ടാകും."],
- mc_bad:["Please enter a name and a ten digit mobile number.","പേരും പത്തക്ക മൊബൈൽ നമ്പറും നൽകൂ."],
- net:["I could not reach the server. I am checking your payment status before anything is tried again.","സെർവറുമായി ബന്ധപ്പെടാനായില്ല. വീണ്ടും ശ്രമിക്കും മുമ്പ് പേയ്മെന്റ് സ്റ്റാറ്റസ് പരിശോധിക്കുന്നു."],
- saved:["Saved. I will use your new settings.","സേവ് ചെയ്തു. പുതിയ ക്രമീകരണങ്ങൾ ഉപയോഗിക്കാം."],
- novoice:["This browser has no Malayalam voice, so Vaani shows its replies in Malayalam and says them in English. For a natural Malayalam voice, open Vaani in Microsoft Edge on a laptop or Chrome on an Android phone.","ഈ ബ്രൗസറിൽ മലയാളം ശബ്ദമില്ല. മറുപടികൾ മലയാളത്തിൽ കാണിക്കും, ഇംഗ്ലീഷിൽ പറയും. മലയാളം ശബ്ദത്തിന് ലാപ്ടോപ്പിൽ Microsoft Edge, അല്ലെങ്കിൽ ആൻഡ്രോയിഡ് ഫോണിൽ Chrome ഉപയോഗിക്കൂ."]};
-const tx=k=>P[k][U.lang==="ml"?1:0];
-const replyLang=speak=>speak==="en"?"en":"ml";   // Vaani replies in the language you speak; Manglish speakers hear Malayalam
+const P={ // spoken prompts: [English, Malayalam, Hindi]. English is used until the user picks a language.
+ welcome:["Namaskaram! Welcome to Vaani. I will help you with your banking activities using your voice. Let us set up your account.","നമസ്കാരം! വാണിയിലേക്ക് സ്വാഗതം. നിങ്ങളുടെ ശബ്ദം ഉപയോഗിച്ച് ബാങ്കിംഗ് കാര്യങ്ങളിൽ ഞാൻ സഹായിക്കാം. നമുക്ക് നിങ്ങളുടെ അക്കൗണ്ട് സജ്ജമാക്കാം.","नमस्ते! वाणी में आपका स्वागत है। मैं आपकी आवाज़ से बैंकिंग में आपकी मदद करूंगी। चलिए आपका अकाउंट सेट करते हैं।"],
+ mobile:["Please say or type your ten digit mobile number.","നിങ്ങളുടെ പത്തക്ക മൊബൈൽ നമ്പർ പറയുകയോ ടൈപ്പ് ചെയ്യുകയോ ചെയ്യൂ.","अपना दस अंकों का मोबाइल नंबर बोलिए या टाइप कीजिए।"],
+ otp:["Say or type the test code. It is a demo code, 1 2 3 4, not a real SMS.","ടെസ്റ്റ് കോഡ് പറയുകയോ കീപാഡിൽ നൽകുകയോ ചെയ്യൂ. ഇത് ഡെമോ കോഡ് 1 2 3 4 ആണ്, യഥാർത്ഥ എസ്എംഎസ് അല്ല.","टेस्ट कोड बोलिए या टाइप कीजिए। यह डेमो कोड 1 2 3 4 है, असली SMS नहीं।"],
+ prefs:["Now choose your language. Say Malayalam, Hindi or English, or a mix: Manglish or Hinglish. You can also say slow or fast, for example: Hindi, slow.","നിങ്ങളുടെ ഭാഷ പറയൂ: മലയാളം, ഇംഗ്ലീഷ്, അല്ലെങ്കിൽ രണ്ടും. വേഗം കുറയ്ക്കാൻ പതുക്കെ എന്നും പറയാം.","अपनी भाषा बोलिए: मलयालम, हिंदी या इंग्लिश, या मिली-जुली: मंग्लिश या हिंग्लिश। आप धीरे या तेज़ भी बोल सकते हैं।"],
+ sample:["This is how I will sound. I will speak at this speed.","ഞാൻ ഇങ്ങനെയാണ് സംസാരിക്കുക. ഈ വേഗത്തിലാണ് ഞാൻ സംസാരിക്കുക.","मैं ऐसे बोलूंगी। मैं इसी रफ़्तार से बोलूंगी।"],
+ about:["Please confirm your name. You can also add an emergency contact. I will call them only if you ask for help and confirm.","പേര് സ്ഥിരീകരിക്കൂ. വേണമെങ്കിൽ അടിയന്തര കോൺടാക്റ്റും ചേർക്കാം. നിങ്ങൾ സഹായം ചോദിച്ച് സ്ഥിരീകരിച്ചാൽ മാത്രമേ ഞാൻ അവരെ വിളിക്കൂ.","अपना नाम पक्का कीजिए। आप चाहें तो एक इमरजेंसी कॉन्टैक्ट भी जोड़ सकते हैं। मैं उन्हें तभी कॉल करूंगी जब आप मदद मांगें और हां कहें।"],
+ pin:["Create a four digit PIN on the keypad. Never say your PIN aloud.","കീപാഡിൽ നാലക്ക പിൻ ഉണ്ടാക്കൂ. പിൻ ഒരിക്കലും ഉറക്കെ പറയരുത്.","कीपैड पर चार अंकों का पिन बनाइए। पिन कभी भी बोलकर मत बताइए।"],
+ pin2:["Enter the same PIN again to confirm.","സ്ഥിരീകരിക്കാൻ അതേ പിൻ വീണ്ടും നൽകൂ.","पक्का करने के लिए वही पिन फिर से डालिए।"],
+ pinbad:["The PINs did not match. Let us try again.","പിന്നുകൾ പൊരുത്തപ്പെട്ടില്ല. വീണ്ടും ശ്രമിക്കാം.","दोनों पिन मेल नहीं खाए। चलिए फिर से कोशिश करते हैं।"],
+ wait:["I will wait here. Say Hey Vaani, or tap the big button, when you are ready.","ഞാൻ ഇവിടെ കാത്തിരിക്കാം. തയ്യാറാകുമ്പോൾ ഹേ വാണി എന്ന് പറയൂ, അല്ലെങ്കിൽ വലിയ ബട്ടൺ തൊടൂ.","मैं यहीं इंतज़ार करूंगी। जब तैयार हों, हे वाणी बोलिए, या बड़ा बटन दबाइए।"],
+ wake_hint:["Say Hey Vaani whenever you need me.","ആവശ്യമുള്ളപ്പോൾ ഹേ വാണി എന്ന് വിളിക്കൂ.","जब भी ज़रूरत हो, हे वाणी बोलिए।"],
+ yes_q:["Yes, how can I help?","പറയൂ, എന്താണ് വേണ്ടത്?","जी, बताइए, क्या करना है?"],
+ again:["Sorry, I did not catch that. Please say it again, or use the screen.","ക്ഷമിക്കണം, മനസ്സിലായില്ല. ഒന്നുകൂടി പറയൂ, അല്ലെങ്കിൽ സ്ക്രീൻ ഉപയോഗിക്കൂ.","माफ़ कीजिए, मैं समझ नहीं पाई। फिर से बोलिए, या स्क्रीन का इस्तेमाल कीजिए।"],
+ ok:["Okay.","ശരി.","ठीक है।"],
+ listening:["Listening… just speak.","കേൾക്കുന്നു… പറഞ്ഞോളൂ.","सुन रही हूं… बोलिए।"],
+ wake_on:["Say “Hey Vaani” to start","തുടങ്ങാൻ “ഹേ വാണി” എന്ന് പറയൂ","शुरू करने के लिए “हे वाणी” बोलिए"],
+ wake_off:["Hands-free off: tap the mic","ഹാൻഡ്സ്-ഫ്രീ ഓഫ്: മൈക്ക് തൊടൂ","हैंड्स-फ़्री बंद: माइक दबाइए"],
+ bio_ask:["Would you like to approve payments with your fingerprint or face instead of typing your PIN? Say yes or no.","പിൻ ടൈപ്പ് ചെയ്യുന്നതിനു പകരം വിരലടയാളമോ മുഖമോ ഉപയോഗിച്ച് പേയ്മെന്റുകൾ അംഗീകരിക്കണോ? അതെ അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ.","क्या आप पिन टाइप करने की बजाय फिंगरप्रिंट या चेहरे से पेमेंट को मंज़ूरी देना चाहेंगे? हां या नहीं बोलिए।"],
+ bio_on:["Done. You can now approve payments with your fingerprint or face. Your PIN still works.","ശരി. ഇനി വിരലടയാളമോ മുഖമോ ഉപയോഗിച്ച് പേയ്മെന്റുകൾ അംഗീകരിക്കാം. പിൻ ഇപ്പോഴും ഉപയോഗിക്കാം.","हो गया। अब आप फिंगरप्रिंट या चेहरे से पेमेंट को मंज़ूरी दे सकते हैं। आपका पिन भी चलता रहेगा।"],
+ bio_off:["Fingerprint and face approval is off. Payments are approved with your PIN.","വിരലടയാള അംഗീകാരം ഓഫാക്കി. ഇനി പിൻ ഉപയോഗിച്ച് അംഗീകരിക്കാം.","फिंगरप्रिंट और चेहरे से मंज़ूरी बंद है। पेमेंट पिन से मंज़ूर होंगे।"],
+ bio_skip:["Fingerprint was not set up. You can turn it on later in Settings. Your PIN works.","വിരലടയാളം സജ്ജമാക്കിയില്ല. പിന്നീട് സെറ്റിംഗ്സിൽ ഓണാക്കാം. പിൻ ഉപയോഗിക്കാം.","फिंगरप्रिंट सेट नहीं हुआ। आप इसे बाद में सेटिंग्स में चालू कर सकते हैं। आपका पिन चलता है।"],
+ bio_tap:["Please tap the Yes button on the screen to turn on fingerprint or face.","വിരലടയാളം ഓണാക്കാൻ സ്ക്രീനിലെ Yes ബട്ടൺ തൊടൂ.","फिंगरप्रिंट या चेहरा चालू करने के लिए स्क्रीन पर Yes बटन दबाइए।"],
+ bio_fail:["Fingerprint or face did not work. Please type your PIN.","വിരലടയാളം പ്രവർത്തിച്ചില്ല. പിൻ ടൈപ്പ് ചെയ്യൂ.","फिंगरप्रिंट या चेहरा काम नहीं किया। कृपया अपना पिन टाइप कीजिए।"],
+ mc_forget:["Your phone contacts were removed from Vaani. Your payment history stays.","ഫോൺ കോൺടാക്റ്റുകൾ വാണിയിൽ നിന്ന് മാറ്റി. ഇടപാട് ചരിത്രം അതുപോലെ ഉണ്ടാകും.","आपके फ़ोन कॉन्टैक्ट वाणी से हटा दिए गए। आपकी पेमेंट हिस्ट्री वैसी ही रहेगी।"],
+ mc_bad:["Please enter a name and a ten digit mobile number.","പേരും പത്തക്ക മൊബൈൽ നമ്പറും നൽകൂ.","कृपया एक नाम और दस अंकों का मोबाइल नंबर डालिए।"],
+ net:["I could not reach the server. I am checking your payment status before anything is tried again.","സെർവറുമായി ബന്ധപ്പെടാനായില്ല. വീണ്ടും ശ്രമിക്കും മുമ്പ് പേയ്മെന്റ് സ്റ്റാറ്റസ് പരിശോധിക്കുന്നു.","सर्वर से संपर्क नहीं हो पाया। दोबारा कुछ करने से पहले मैं आपके पेमेंट का स्टेटस देख रही हूं।"],
+ saved:["Saved. I will use your new settings.","സേവ് ചെയ്തു. പുതിയ ക്രമീകരണങ്ങൾ ഉപയോഗിക്കാം.","सेव हो गया। अब मैं आपकी नई सेटिंग्स इस्तेमाल करूंगी।"],
+ novoice:["This browser has no Malayalam voice, so Vaani shows its replies in Malayalam and says them in English. For a natural Malayalam voice, open Vaani in Microsoft Edge on a laptop or Chrome on an Android phone.","ഈ ബ്രൗസറിൽ മലയാളം ശബ്ദമില്ല. മറുപടികൾ മലയാളത്തിൽ കാണിക്കും, ഇംഗ്ലീഷിൽ പറയും. മലയാളം ശബ്ദത്തിന് ലാപ്ടോപ്പിൽ Microsoft Edge, അല്ലെങ്കിൽ ആൻഡ്രോയിഡ് ഫോണിൽ Chrome ഉപയോഗിക്കൂ.","इस ब्राउज़र में मलयालम आवाज़ नहीं है, इसलिए वाणी जवाब मलयालम में दिखाएगी और इंग्लिश में बोलेगी। मलयालम आवाज़ के लिए लैपटॉप पर Microsoft Edge या एंड्रॉयड फ़ोन पर Chrome इस्तेमाल कीजिए।"],
+ novoice_hi:["This browser has no Hindi voice, so Vaani shows its replies in Hindi and says them in English. For a Hindi voice, open Vaani in Chrome or Microsoft Edge.","ഈ ബ്രൗസറിൽ ഹിന്ദി ശബ്ദമില്ല. മറുപടികൾ ഹിന്ദിയിൽ കാണിക്കും, ഇംഗ്ലീഷിൽ പറയും.","इस ब्राउज़र में हिंदी आवाज़ नहीं है, इसलिए वाणी जवाब हिंदी में दिखाएगी और इंग्लिश में बोलेगी। हिंदी आवाज़ के लिए वाणी को Chrome या Microsoft Edge में खोलिए।"],
+ vl_intro:["I will learn your voice. Please say three short sentences after me.","ഞാൻ നിങ്ങളുടെ ശബ്ദം പഠിക്കാം. ഞാൻ പറയുന്ന മൂന്ന് ചെറിയ വാക്യങ്ങൾ എനിക്ക് ശേഷം പറയൂ.","मैं आपकी आवाज़ पहचानना सीखूंगी। मेरे बाद तीन छोटे वाक्य बोलिए।"],
+ vl_say:["Please say:","ഇത് പറയൂ:","यह बोलिए:"],
+ vl_again:["I did not hear enough. Please say it again, a little louder.","എനിക്ക് വേണ്ടത്ര കേട്ടില്ല. ഒന്നുകൂടി, കുറച്ച് ഉറക്കെ പറയൂ.","मैं ठीक से सुन नहीं पाई। कृपया फिर से, थोड़ा ज़ोर से बोलिए।"],
+ vl_mismatch:["Those recordings did not sound like one person. Please try again in a quiet place.","ആ ശബ്ദങ്ങൾ ഒരാളുടേതായി തോന്നിയില്ല. ശാന്തമായ സ്ഥലത്ത് വീണ്ടും ശ്രമിക്കൂ.","ये रिकॉर्डिंग एक ही व्यक्ति की नहीं लगीं। कृपया किसी शांत जगह पर फिर से कोशिश कीजिए।"],
+ vl_done:["Done. When you say Hey Vaani, I will answer only your voice. Tapping the big button always works.","കഴിഞ്ഞു. ഹേ വാണി എന്ന് പറയുമ്പോൾ ഇനി നിങ്ങളുടെ ശബ്ദത്തിന് മാത്രമേ ഞാൻ മറുപടി നൽകൂ. വലിയ ബട്ടൺ അമർത്തി എപ്പോഴും സംസാരിക്കാം.","हो गया। अब हे वाणी कहने पर मैं सिर्फ़ आपकी आवाज़ का जवाब दूंगी। बड़ा बटन दबाकर आप हमेशा बात कर सकते हैं।"],
+ vl_off:["Voice check is off. I have forgotten your voice.","ശബ്ദ പരിശോധന ഓഫാക്കി. നിങ്ങളുടെ ശബ്ദം ഞാൻ മറന്നു.","आवाज़ की जांच बंद है। मैंने आपकी आवाज़ भुला दी है।"],
+ vl_notyou:["Sorry, I answer only {n}'s voice. {n} can tap the big button to talk.","ക്ഷമിക്കണം, {n}-ന്റെ ശബ്ദത്തിന് മാത്രമേ ഞാൻ മറുപടി നൽകൂ. സംസാരിക്കാൻ {n} വലിയ ബട്ടൺ അമർത്തിയാൽ മതി.","माफ़ कीजिए, मैं सिर्फ़ {n} की आवाज़ का जवाब देती हूं। बात करने के लिए {n} बड़ा बटन दबा सकते हैं।"],
+ vl_cant:["I could not check the voice. Please tap the big button to talk.","ശബ്ദം പരിശോധിക്കാൻ കഴിഞ്ഞില്ല. സംസാരിക്കാൻ വലിയ ബട്ടൺ അമർത്തൂ.","मैं आवाज़ की जांच नहीं कर पाई। बात करने के लिए बड़ा बटन दबाइए।"],
+ vl_more:["Please say a little more, so I can recognise your voice.","നിങ്ങളുടെ ശബ്ദം തിരിച്ചറിയാൻ കുറച്ചുകൂടി പറയൂ.","आपकी आवाज़ पहचानने के लिए थोड़ा और बोलिए।"],
+ vl_test_say:["Say: Hey Vaani, what is my balance?","പറയൂ: ഹേ വാണി, എന്റെ ബാലൻസ് എത്രയാണ്?","बोलिए: हे वाणी, मेरा बैलेंस कितना है?"],
+ vl_test_yes:["That is your voice.","ഇത് നിങ്ങളുടെ ശബ്ദമാണ്.","यह आपकी आवाज़ है।"],
+ vl_test_no:["That does not sound like your voice.","ഇത് നിങ്ങളുടെ ശബ്ദമായി തോന്നുന്നില്ല.","यह आपकी आवाज़ नहीं लगती।"],
+ wake_lock:["Say “Hey Vaani”: only your voice","“ഹേ വാണി” എന്ന് പറയൂ: നിങ്ങളുടെ ശബ്ദം മാത്രം","“हे वाणी” बोलिए: सिर्फ़ आपकी आवाज़"],
+ wake_paused:["Hands-free paused: tap the mic","ഹാൻഡ്സ്-ഫ്രീ നിർത്തി: മൈക്ക് അമർത്തൂ","हैंड्स-फ़्री रुका: माइक दबाइए"]};
+const LI={en:0,ml:1,hi:2};const tx=k=>P[k][LI[U.lang]]||P[k][0];
+/* The language choice: one language, or a mix with English. Manglish speakers hear Malayalam, Hinglish speakers hear Hindi. */
+const fromChoice=c=>c==="hinglish"?{speak:"mixed",lang:"hi"}:c==="mixed"?{speak:"mixed",lang:"ml"}:{speak:c,lang:c};
+const choiceOf=u=>u.speak==="mixed"?(u.lang==="hi"?"hinglish":"mixed"):u.speak;
 const WD={zero:0,oh:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9};
 const digits=s=>{let o="",rep=1;   // "nine double zero triple one" -> 9001 11; Indian English says numbers this way
  for(const w of String(s).toLowerCase().split(/[\s,.-]+/)){if(w==="double"){rep=2;continue}if(w==="triple"){rep=3;continue}
@@ -370,27 +403,27 @@ function view(h,wide){VIEWN++;stopWake();hush();$("#main").classList.toggle("wid
 /* ---------- Vaani's voice: browser voice, or the server voice when the device has no Malayalam voice ---------- */
 function loadVoices(){if(window.speechSynthesis)VOICES=speechSynthesis.getVoices()}
 if(window.speechSynthesis){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
-const hasVoice=l=>VOICES.some(v=>v.lang.toLowerCase().replace("_","-").startsWith(l==="ml"?"ml":"en"));
+const hasVoice=l=>VOICES.some(v=>v.lang.toLowerCase().replace("_","-").startsWith(l==="ml"||l==="hi"?l:"en"));
 function stopAudio(){try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}if(AUDIO){AUDIO.pause();AUDIO=null}}
 function browserSpeak(text,lang,rate){return new Promise(done=>{if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return done();speechSynthesis.cancel();
  let over=false;const end=()=>{if(!over){over=true;clearTimeout(guard);done()}},guard=setTimeout(end,4000+String(text).length*120/(rate||1));   // never hang if the browser drops onend
  const parts=(String(text).match(/[^.?!।]+[.?!।]*/g)||[]).map(s=>s.trim()).filter(Boolean);if(!parts.length)return end();   // one sentence at a time: Chrome can cut long speech off
- const L=lang==="ml"?"ml-IN":"en-IN",v=pickVoice(lang);
+ const L={ml:"ml-IN",hi:"hi-IN"}[lang]||"en-IN",v=pickVoice(lang);
  UTTS=parts.map(p=>{const u=new SpeechSynthesisUtterance(p);u.lang=L;u.rate=rate;if(v)u.voice=v;u.onerror=end;return u});   // kept in UTTS so Chrome does not lose onend
  UTTS[UTTS.length-1].onend=end;UTTS.forEach(u=>speechSynthesis.speak(u))})}
-/* Best voice for a language: Indian ones first (ml-IN, en-IN), then natural-sounding ones (Edge "Natural", Google). */
-function pickVoice(lang){const want=lang==="ml"?"ml":"en",exact=want+"-in",norm=v=>v.lang.toLowerCase().replace("_","-");
+/* Best voice for a language: Indian ones first (ml-IN, hi-IN, en-IN), then natural-sounding ones (Edge "Natural", Google). */
+function pickVoice(lang){const want=lang==="ml"||lang==="hi"?lang:"en",exact=want+"-in",norm=v=>v.lang.toLowerCase().replace("_","-");
  const score=v=>(norm(v)===exact?2:0)+(/natural|google/i.test(v.name)?1:0);
  return VOICES.filter(v=>norm(v).startsWith(want)).sort((a,b)=>score(b)-score(a))[0]}
 /* Malayalam replies need a Malayalam voice: Edge (laptop) and Chrome (Android) have natural ones and are used automatically.
    A browser without one shows the Malayalam reply and says its English twin (alt) in a natural English voice. */
-const ALT_EN={};Object.values(P).forEach(([en,ml])=>{ALT_EN[ml]=en});   // spoken prompts: Malayalam -> English
+const ALT_EN={};Object.values(P).forEach(([en,ml,hi])=>{ALT_EN[ml]=en;if(hi)ALT_EN[hi]=en});   // spoken prompts: Malayalam or Hindi -> English
 async function speak(...a){const w=!!WRR;if(w)stopWake();try{return await speak0(...a)}finally{if(w&&!ACTIVE)startWake()}}   // "Hey Vaani" never hears Vaani itself
 async function speak0(text,lang,rate,alt){lang=lang||U.lang;rate=rate||U.rate;stopAudio();mode("speak");if(!VOICES.length)loadVoices();
- const noLocal=lang==="ml"&&!hasVoice("ml");
+ const noLocal=(lang==="ml"||lang==="hi")&&!hasVoice(lang);
  if(noLocal&&ENG.tts){try{const r=await fetch("/api/tts",{method:"POST",headers:{"Content-Type":"application/json","x-token":TOK},body:JSON.stringify({text,lang,rate})});
    if(r.ok){const url=URL.createObjectURL(await r.blob());await new Promise(res=>{AUDIO=new Audio(url);AUDIO.onended=AUDIO.onerror=res;AUDIO.play().catch(res)});return}}catch(e){}}
- if(noLocal){if(!NOTED&&$("#vnote")){NOTED=true;banner(P.novoice[1]+" "+P.novoice[0])}alt=alt||ALT_EN[text];return alt?browserSpeak(alt,"en",rate):undefined}
+ if(noLocal){if(!NOTED&&$("#vnote")){NOTED=true;const nv=lang==="hi"?P.novoice_hi:P.novoice;banner(nv[LI[lang]]+" "+nv[0])}alt=alt||ALT_EN[text];return alt?browserSpeak(alt,"en",rate):undefined}
  await browserSpeak(text,lang,rate)}
 function banner(t){const b=$("#vnote");if(b){b.hidden=false;b.textContent=t}}
 function mode(m){document.body.dataset.mode=m;const b=$("#talk");if(!b)return;b.className="mic "+(m==="idle"?"":m);const s={idle:"Tap and speak",listen:"Listening",think:"Thinking",speak:"Speaking"}[m];$("#tl").textContent=ACTIVE&&m==="idle"?"Tap to stop":s;
@@ -398,23 +431,26 @@ function mode(m){document.body.dataset.mode=m;const b=$("#talk");if(!b)return;b.
 
 /* ---------- listening: Whisper through the server, or the browser's own recognition ---------- */
 async function record(){let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}catch(e){ACTIVE=false;mode("idle");$("#heard")&&($("#heard").textContent="The microphone is blocked. Allow it in the browser, or use the buttons below.");return null}
+ let vt=null;if(vp()&&!VTRUST)try{vt=await new (await voiceLib()).Tap(25).open(stream)}catch(e){vt=null}   // the voice is checked before the words are sent
  const Ctx=window.AudioContext||window.webkitAudioContext,ctx=new Ctx(),an=ctx.createAnalyser();an.fftSize=1024;ctx.createMediaStreamSource(stream).connect(an);
  const mt=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||"",rec=new MediaRecorder(stream,mt?{mimeType:mt}:{}),chunks=[];
  rec.ondataavailable=e=>e.data&&e.data.size&&chunks.push(e.data);const buf=new Uint8Array(an.fftSize);let heard=false,last=Date.now(),t0=Date.now(),done=false,iv;
  return new Promise(res=>{const stop=()=>{if(!done){done=true;if(rec.state!=="inactive")rec.stop()}};STOPREC=stop;
-  rec.onstop=()=>{clearInterval(iv);stream.getTracks().forEach(t=>t.stop());ctx.close();STOPREC=null;const l=$("#lvl i");l&&(l.style.transform="scaleX(0)");
-   res(heard?{blob:new Blob(chunks,{type:rec.mimeType||mt||"audio/webm"})}:null)};
+  rec.onstop=async()=>{clearInterval(iv);const pcm=vt?await vt.since(0).catch(()=>null):null;if(vt)vt.close();
+   stream.getTracks().forEach(t=>t.stop());ctx.close();STOPREC=null;const l=$("#lvl i");l&&(l.style.transform="scaleX(0)");
+   res(heard?{blob:new Blob(chunks,{type:rec.mimeType||mt||"audio/webm"}),pcm}:null)};
   iv=setInterval(()=>{an.getByteTimeDomainData(buf);let s=0;for(const v of buf){const d=(v-128)/128;s+=d*d}const rms=Math.sqrt(s/buf.length),n=Date.now();
    if(rms>0.025){heard=true;last=n}const l=$("#lvl i");l&&(l.style.transform=`scaleX(${Math.min(1,rms*9)})`);
    if(heard&&n-last>WAIT)stop();else if(!heard&&n-t0>9000)stop();else if(n-t0>20000)stop()},80);rec.start()})}
-const recLang=()=>window.RL||(U.speak==="en"?"en-IN":"ml-IN");
-async function listen(){if(!ACTIVE)return;mode("listen");const lang=U.speak==="mixed"?"auto":U.speak;
- if(ENG.stt){stopWake();const rec=await record();if(!ACTIVE)return;if(!rec)return turn("",0);mode("think");
+const recLang=()=>window.RL||(U.speak==="mixed"?(U.lang==="hi"?"hi-IN":"ml-IN"):({en:"en-IN",hi:"hi-IN"}[U.speak]||"ml-IN"));   // Hinglish is heard as hi-IN, Manglish as ml-IN
+async function listen(){if(!ACTIVE)return;mode("listen");const lang=U.speak==="mixed"?(U.lang==="hi"?"hi":"auto"):U.speak;
+ if(ENG.stt){stopWake();const rec=await record();if(!ACTIVE)return;if(!rec)return turn("",0);if(!(await vAllow(rec.pcm)))return;mode("think");
   try{const r=await fetch("/api/stt?lang="+lang,{method:"POST",headers:{"x-token":TOK,"Content-Type":rec.blob.type||"audio/webm"},body:rec.blob});
    if(r.ok){const j=await r.json();return turn(j.text,1)}
    ENG.stt=false;setChip();banner("Whisper is not available right now, so I am using the browser's speech recognition.")}catch(e){ENG.stt=false;setChip()}}
- const v=await listenOnce(recLang());if(v.cancelled||!ACTIVE)return;
+ const t0=performance.now(),v=await listenOnce(recLang());if(v.cancelled||!ACTIVE)return;
  if(v.error){ACTIVE=false;mode("idle");const h=$("#heard");if(h)h.textContent=v.error==="nosr"?"This browser has no speech recognition. Use Chrome, or the buttons and typing box.":"Microphone problem: "+v.error;return}
+ if(v.text&&vp()&&!VTRUST&&!(await vAllow(VCLASH?null:await vHeard(t0))))return;
  turn(v.text,v.text?v.conf:0)}
 /* One patient listen, used on every page. It keeps listening through short pauses (older users speak slowly) and
    returns once the person has been quiet for the chosen wait, or taps the big button. Words show as they are heard. */
@@ -447,17 +483,58 @@ function hush(){LID++;FINISH=null;try{SRR&&SRR.abort()}catch(e){}SRR=null}   // 
    While nobody is talking to Vaani, the browser listens for its name. "Hey Vaani" starts a conversation, and
    "Hey Vaani, what is my balance" in one breath goes straight to the answer. It never listens while Vaani speaks. */
 let WAKE=store.get("vaani_wake")!=="off",WRR=null,WID=0,SAID=0,VIEWN=0;
-const WAKE_RE=/(?:^|[\s,.!?])(?:(?:hey|hi|hai|hay|hello|ok|okay|ഹേ|ഹേയ്|ഹായ്|ഹലോ|ഓക്കെ)[\s,]*)?(?:vaani|vani|vaany|vaane|vanni|baani|bani|wani|waani|വാണി|വാണീ|വാനി)(?=$|[\s,.!?])/i;
-function wakeChip(){const c=$("#wake");if(!c)return;c.innerHTML=!SR?"":`<span class="dot${WAKE&&WRR?" on":""}" aria-hidden="true"></span>${esc(WAKE?tx("wake_on"):tx("wake_off"))}`}
+const WAKE_RE=/(?:^|[\s,.!?])(?:(?:hey|hi|hai|hay|hello|ok|okay|ഹേ|ഹേയ്|ഹായ്|ഹലോ|ഓക്കെ|हे|हेय|हाय|हैलो|हेलो|ओके)[\s,]*)?(?:vaani|vani|vaany|vaane|vanni|baani|bani|wani|waani|വാണി|വാണീ|വാനി|वाणी|वाणि|वानी|बानी)(?=$|[\s,.!?।])/i;
+/* ---------- "Only my voice": hands-free answers only the voice taught in Settings ----------
+   The voiceprint stays on this device. On a laptop the voice is checked from the same moment the browser hears
+   "Hey Vaani". Android Chrome's recogniser keeps the microphone to itself, so there the request after "Hey Vaani" is
+   recorded (with Whisper) and checked before it is sent. A tap on the big button always works, and every payment
+   still needs the PIN or fingerprint: a recording of the owner's voice could pass a voice check. */
+let VP=null,VPCUR=null,VTAP=null,VTRUST=false,VWAKE=null,VMORE=false,VNOTE=0,VBUSY=false,WSEG=0,WLAST=0,WMATCH=0;
+const VCLASH=/Android/i.test(navigator.userAgent);
+const VSENT={en:["Hey Vaani, what is my balance?","Hey Vaani, send three hundred rupees to Priya.","Hey Vaani, tell me my last payments."],
+ ml:["ഹേ വാണി, എന്റെ ബാലൻസ് എത്രയാണ്?","ഹേ വാണി, പ്രിയയ്ക്ക് മുന്നൂറ് രൂപ അയക്കണം.","ഹേ വാണി, അവസാനത്തെ ഇടപാടുകൾ പറയൂ."],
+ hi:["हे वाणी, मेरा बैलेंस कितना है?","हे वाणी, प्रिया को तीन सौ रुपये भेजो।","हे वाणी, पिछले पेमेंट बताओ।"]};
+function vp(){if(VPCUR!==CUR){VPCUR=CUR;try{const j=JSON.parse(store.get("vaani_voice_"+CUR)||"null");VP=j&&j.e?{...j,e:Float32Array.from(j.e)}:null}catch(e){VP=null}}return VP}
+function vpSave(v){VPCUR=CUR;VP=v;if(v)store.set("vaani_voice_"+CUR,JSON.stringify({...v,e:Array.from(v.e,x=>+x.toFixed(5))}));else{store.del("vaani_voice_"+CUR);vTapOff()}}
+const vHandsFree=()=>!VCLASH||ENG.stt;   // can this device check voices hands-free?
+function voiceLib(){return window.VoiceID?Promise.resolve(window.VoiceID):new Promise((ok,no)=>{const s=document.createElement("script");s.src="/static/voice/voiceid.js";
+ s.onload=()=>ok(window.VoiceID);s.onerror=()=>no(new Error("The voice check could not be loaded. Check the internet connection."));document.head.appendChild(s)})}
+function vTapOn(){if(VTAP)return;VTAP="opening";voiceLib().then(V=>{V.ready().catch(()=>{});return new V.Tap(10).open()})
+ .then(t=>{if(VTAP==="opening"&&vp())VTAP=t;else t.close()}).catch(()=>{VTAP=null})}
+function vTapOff(){const t=VTAP;VTAP=null;if(t&&t!=="opening")t.close()}
+async function vHeard(t0){const t=VTAP;if(!t||t==="opening"||!t.running)return null;return t.since(Math.max(t0,performance.now()-8000))}   // what the microphone heard since t0, at 16 kHz
+async function vJudge(pcm){const p=vp();if(!p||!pcm||!pcm.length)return null;
+ try{const V=await voiceLib(),r=await V.check(pcm,p.e,p.thr);console.info("Vaani voice check:",r.short?"too little speech":r.score.toFixed(2)+(r.ok?" (yours)":" (not yours)"));return r}
+ catch(e){console.warn("Vaani voice check failed",e);return null}}
+const vcat=(a,b)=>{if(!a||!a.length)return b;if(!b||!b.length)return a;const o=new Float32Array(a.length+b.length);o.set(a);o.set(b,a.length);return o};
+async function vReject(r){ACTIVE=false;VWAKE=null;const m=tx(r&&!r.short?"vl_notyou":"vl_cant").replace(/\{n\}/g,U.name||""),h=$("#heard"),loud=Date.now()-VNOTE>60000;
+ if(h)h.textContent=loud?"":m;   // said aloud at most once a minute (a TV may keep talking); otherwise only shown
+ if(loud){VNOTE=Date.now();$("#say").textContent=m;$("#say").lang=U.lang;await speak(m)}
+ mode("idle");startWake()}
+/* A request heard before the voice is confirmed: true if it may go ahead. Too little speech: ask once for a bit more. */
+async function vAllow(pcm){if(!vp()||VTRUST)return true;mode("think");const r=await vJudge(vcat(VWAKE,pcm));
+ if(r&&r.ok){VTRUST=true;VWAKE=null;return true}
+ if(r&&r.short&&!VMORE){VMORE=true;VWAKE=vcat(VWAKE,pcm);const m=tx("vl_more");$("#say").textContent=m;await speak(m);mode("idle");listen();return false}
+ vReject(r);return false}
+async function wakeCheck(rest){if(!vp()||VCLASH)return wakeUp(rest);   // Android: the request after "Hey Vaani" is recorded and checked
+ const pcm=await vHeard(Math.max(WSEG,WMATCH-2500)),r=await vJudge(pcm);
+ if(r&&r.ok){VTRUST=true;return wakeUp(rest)}
+ if(r&&r.short&&!rest){VWAKE=pcm;return wakeUp(rest)}   // a lone "Hey Vaani" is too short to judge: it is judged together with the request
+ vReject(r)}
+document.addEventListener("pointerdown",()=>{if(VTAP&&VTAP.ctx&&VTAP.ctx.state!=="running")VTAP.ctx.resume().catch(()=>{})},true);   // browsers start audio after a first touch
+function wakeChip(){const c=$("#wake");if(!c)return;c.innerHTML=!SR?"":`<span class="dot${WAKE&&WRR?" on":""}" aria-hidden="true"></span>${esc(!WAKE?tx("wake_off"):!vp()?tx("wake_on"):vHandsFree()?tx("wake_lock"):tx("wake_paused"))}`}
 function startWake(){if(!WAKE||!SR||ACTIVE||WRR||!$("#talk")||$("#set").open||$("#pad").open)return;
+ VTRUST=false;VWAKE=null;VMORE=false;   // a new conversation: a taught voice has to be heard again
+ if(vp()){if(!vHandsFree())return wakeChip();if(!VCLASH)vTapOn();else voiceLib().then(V=>V.ready()).catch(()=>{})}
  const id=++WID,r=WRR=new SR();r.lang=recLang();r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
  let woke=false,rest="",skip=0,t=null;
  r.onresult=e=>{if((window.speechSynthesis&&speechSynthesis.speaking)||(AUDIO&&!AUDIO.paused)){skip=e.results.length;return}   // not Vaani's own voice
+  const now=performance.now();if(now-WLAST>1500)WSEG=now-1500;WLAST=now;   // when this stretch of speech began
   const all=[...e.results].slice(skip).map(x=>x[0].transcript).join(" ").replace(/\s+/g," ").trim(),m=all.match(WAKE_RE);
-  if(!m)return;woke=true;rest=all.slice(m.index+m[0].length).replace(/^[\s,.!?]+/,"");
+  if(!m)return;if(!woke)WMATCH=now;woke=true;rest=all.slice(m.index+m[0].length).replace(/^[\s,.!?]+/,"");
   clearTimeout(t);t=setTimeout(()=>{try{r.stop()}catch(_){}},rest?WAIT:900)};   // a pause after "Hey Vaani" is answered at once
  r.onerror=e=>{if(["not-allowed","service-not-allowed"].includes(e.error))WAKE=false};
- r.onend=()=>{clearTimeout(t);if(WRR===r)WRR=null;wakeChip();if(id!==WID)return;if(woke)return wakeUp(rest);
+ r.onend=()=>{clearTimeout(t);if(WRR===r)WRR=null;wakeChip();if(id!==WID)return;if(woke)return wakeCheck(rest);
   setTimeout(startWake,400)};   // the browser ends listening now and then: start again
  try{r.start()}catch(_){WRR=null}wakeChip()}
 function stopWake(){WID++;const r=WRR;WRR=null;try{r&&r.abort()}catch(_){}wakeChip()}
@@ -512,7 +589,8 @@ async function saveContacts(list){let r;try{r=await api("/api/contacts/mine",{co
  U.mc=r.total;mcNote();if(!r.added){$("#say").textContent=tx("mc_bad");speak(tx("mc_bad"));return 0}
  const en=`Added ${r.added} ${r.added===1?"contact":"contacts"}.`+(r.skipped?` ${r.skipped} without a mobile number ${r.skipped===1?"was":"were"} skipped.`:"")+(r.full?" That is the limit of 50 contacts.":"")+" Now you can say: send money to, and their name.";
  const ml=`${r.added} കോൺടാക്റ്റുകൾ ചേർത്തു.`+(r.skipped?` മൊബൈൽ നമ്പർ ഇല്ലാത്ത ${r.skipped} എണ്ണം ഒഴിവാക്കി.`:"")+" ഇനി പേര് പറഞ്ഞ് പണം അയക്കാം.";
- $("#say").textContent=U.lang==="ml"?ml:en;sayL(en,ml);return r.added}
+ const hi=`${r.added} कॉन्टैक्ट जोड़ दिए गए।`+(r.skipped?` बिना मोबाइल नंबर वाले ${r.skipped} छोड़ दिए गए।`:"")+(r.full?" 50 कॉन्टैक्ट की सीमा पूरी हो गई।":"")+" अब आप नाम बोलकर पैसे भेज सकते हैं।";
+ $("#say").textContent=[en,ml,hi][LI[U.lang]];sayL(en,ml,hi);return r.added}
 async function pickContacts(){stopWake();try{const got=await navigator.contacts.select(["name","tel"],{multiple:true});
   if(got&&got.length)await saveContacts(got.map(x=>({name:(x.name||[])[0]||"",tel:x.tel||[]})))}catch(e){speak(e.message||tx("again"),"en")}
  finally{if(TOK&&$("#talk")&&!ACTIVE)startWake()}}
@@ -520,18 +598,18 @@ async function pickContacts(){stopWake();try{const got=await navigator.contacts.
 /* ---------- sign-up by voice: Vaani asks, listens, and moves to the next page once you have answered ----------
    English until a language is chosen. Typing or tapping still works, and leaving a page stops its listening. */
 const STEPS=6;
-const words=t=>String(t).toLowerCase().split(/[\s,.!?]+/).filter(Boolean);
-const isYes=t=>words(t).some(w=>["yes","yeah","yep","yup","ok","okay","correct","right","sure","athe","aanu","sheri","seri","ശരി","അതെ","ആണ്","ഉവ്വ്","യെസ്","ഓക്കെ"].includes(w));
-const isNo=t=>words(t).some(w=>["no","nope","skip","none","nobody","illa","alla","venda","വേണ്ട","വേണ്ടാ","അല്ല","ഇല്ല","നോ","സ്കിപ്പ്"].includes(w));
-const cleanName=t=>String(t).replace(/^(my name is|my name's|i am|i'm|this is|it is|it's|name is)\s+/i,"").replace(/^(ente peru|ente per|എന്റെ പേര്)\s*/i,"")
+const words=t=>String(t).toLowerCase().split(/[\s,.!?।]+/).filter(Boolean);
+const isYes=t=>words(t).some(w=>["yes","yeah","yep","yup","ok","okay","correct","right","sure","athe","aanu","sheri","seri","ശരി","അതെ","ആണ്","ഉവ്വ്","യെസ്","ഓക്കെ","haan","han","haa","ji","theek","sahi","हां","हाँ","हा","जी","ठीक","सही","ओके","यस"].includes(w));
+const isNo=t=>words(t).some(w=>["no","nope","skip","none","nobody","illa","alla","venda","വേണ്ട","വേണ്ടാ","അല്ല","ഇല്ല","നോ","സ്കിപ്പ്","nahi","nahin","na","mat","chhodo","chodo","नहीं","नही","ना","मत","छोड़ो","छोडो","स्किप"].includes(w));
+const cleanName=t=>String(t).replace(/^(my name is|my name's|i am|i'm|this is|it is|it's|name is)\s+/i,"").replace(/^(ente peru|ente per|എന്റെ പേര്|mera naam|मेरा नाम)\s*/i,"").replace(/\s+(hai|है)$/i,"")
  .replace(/\s*(aanu|ആണ്)\s*$/i,"").replace(/[.?!,]+$/,"").trim().replace(/\b[a-z]/g,c=>c.toUpperCase()).slice(0,40);
-const sayL=(en,ml)=>speak(U.lang==="ml"?ml:en,U.lang,null,en);
+const sayL=(en,ml,hi)=>speak([en,ml,hi][LI[U.lang]]||en,U.lang,null,en);
 /* Listen on this page until what was said fills it: ok(text) returns true (done), false (ask again) or a sentence to say. */
 async function hearStep(lang,ok,tries=3){const v0=VIEWN;for(let i=0;i<tries;i++){if(VIEWN!==v0)return;const v=await listenOnce(lang);
   if(VIEWN!==v0||v.cancelled||v.error)return;const h=$("#heard");if(h)h.textContent=v.text?"You said: "+v.text:"";
   const r=v.text?await ok(v.text):false;if(r===true||VIEWN!==v0)return;if(i<tries-1)await speak(typeof r==="string"?r:tx("again"),"en")}}
 /* Ask one question in the chosen language and return what was said: "" if nothing, null if the page changed. */
-async function askHear(en,ml,lang,tries=2){const v0=VIEWN;for(let i=0;i<tries;i++){await sayL(en,ml);if(VIEWN!==v0)return null;
+async function askHear(en,ml,hi,lang,tries=2){const v0=VIEWN;for(let i=0;i<tries;i++){await sayL(en,ml,hi);if(VIEWN!==v0)return null;
   const v=await listenOnce(lang||recLang());if(VIEWN!==v0||v.cancelled||v.error)return null;const h=$("#heard");if(h)h.textContent=v.text?"You said: "+v.text:"";
   if(v.text)return v.text}return ""}
 const topbar=set=>`<header class="top"><div class="brand"><span class="mark" aria-hidden="true">${ic("wave")}</span><h1>Vaani</h1></div>
@@ -542,7 +620,7 @@ function shell(n,title,body,back){view(`${topbar()}
  <button class="btn alt full" id="again">${ic("vol")}Hear this again</button>${back?`<button class="btn alt full" id="back">${ic("back")}Back</button>`:""}</div>`)}
 function welcome(){view(`${topbar()}
  <div class="hero"><div><h2 class="display">Pay anyone over UPI, just by speaking</h2>
-  <p class="lede">Check your balance and send money in Malayalam, English or Manglish. Before any money moves, Vaani reads out the name registered at the bank. Made for older, rural and low-vision people.</p>
+  <p class="lede">Check your balance and send money in Malayalam, Hindi, English, Manglish or Hinglish. Before any money moves, Vaani reads out the name registered at the bank. Made for older, rural and low-vision people.</p>
   <button class="btn full" id="begin">Begin</button>
   <p class="note">Tap Begin once. After that, everything can be done by voice. Everything here is a simulation: no real bank, no real SMS, no real money.</p></div>
   <figure class="demo" aria-label="Example: paying a mobile number by voice">
@@ -589,26 +667,29 @@ function accounts(){const list=ACCTS.map((a,i)=>`${i+1}: ${a.label} account, end
 function prefs(acct){
  shell(4,"Language and voice",`<fieldset><legend>Your language</legend><p class="note">Vaani listens and replies in this language.</p>
   <label class="choice"><input type="radio" name="speak" value="ml"><span class="box"><b>Malayalam</b></span></label>
-  <label class="choice"><input type="radio" name="speak" value="en"><span class="box"><b>English</b></span></label>
-  <label class="choice"><input type="radio" name="speak" value="mixed" checked><span class="box"><b>Both mixed (Manglish)</b><small>For example: Priya-kku 500 rupees ayakkanam. Vaani replies in Malayalam.</small></span></label></fieldset>
+  <label class="choice"><input type="radio" name="speak" value="mixed" checked><span class="box"><b>Manglish</b><small>Malayalam and English mixed: “Priya-kku 500 rupees ayakkanam”. Vaani replies in Malayalam.</small></span></label>
+  <label class="choice"><input type="radio" name="speak" value="hi"><span class="box"><b>Hindi</b></span></label>
+  <label class="choice"><input type="radio" name="speak" value="hinglish"><span class="box"><b>Hinglish</b><small>Hindi and English mixed: “Priya ko 500 rupaye bhejo”. Vaani replies in Hindi.</small></span></label>
+  <label class="choice"><input type="radio" name="speak" value="en"><span class="box"><b>English</b></span></label></fieldset>
   <p class="banner" id="mltip" hidden></p>
   <fieldset><legend>Speed of Vaani's voice</legend><div class="seg">
   <label class="choice"><input type="radio" name="rate" value="0.8"><span class="box"><b>Slow</b></span></label>
   <label class="choice"><input type="radio" name="rate" value="1" checked><span class="box"><b>Normal</b></span></label>
   <label class="choice"><input type="radio" name="rate" value="1.3"><span class="box"><b>Fast</b></span></label></div></fieldset>
   <button class="btn alt full" id="sample">${ic("vol")}Hear a sample</button><button class="btn full" id="next">Continue</button>`,true);
- const cur=()=>{const s=$("[name=speak]:checked").value;return {speak:s,lang:replyLang(s),rate:+$("[name=rate]:checked").value}};
- $("#sample").onclick=()=>{const c=cur();speak(P.sample[c.lang==="ml"?1:0],c.lang,c.rate)};
+ const cur=()=>({...fromChoice($("[name=speak]:checked").value),rate:+$("[name=rate]:checked").value});
+ $("#sample").onclick=()=>{const c=cur();speak(P.sample[LI[c.lang]],c.lang,c.rate)};
  $("#again").onclick=()=>speak(tx("prefs"),"en");$("#back").onclick=accounts;
  $("#next").onclick=()=>{Object.assign(U,cur());about(acct)};
- const tip=()=>{if(!VOICES.length)loadVoices();const t=$("#mltip");if(t){t.hidden=cur().lang!=="ml"||hasVoice("ml");t.textContent=P.novoice[0]}};   // say so before sign-up
+ const tip=()=>{if(!VOICES.length)loadVoices();const t=$("#mltip"),l=cur().lang;if(t){t.hidden=l==="en"||hasVoice(l);t.textContent=(l==="hi"?P.novoice_hi:P.novoice)[0]}};   // say so before sign-up
  $$("[name=speak]").forEach(r=>r.onchange=tip);tip();
  const parse=async t=>{const low=t.toLowerCase();
-  const lang=/malayalam|മലയാളം|malayalathil|മലയാളത്തിൽ/.test(low)?"ml":/english|ഇംഗ്ലീഷ്|inglish/.test(low)?"en":/mix|both|manglish|രണ്ടും|മംഗ്ലീഷ്/.test(low)?"mixed":"";
+  const hi=/hindi|हिंदी|हिन्दी/.test(low),ml=/malayalam|മലയാളം|malayalathil|മലയാളത്തിൽ/.test(low),en=/english|ഇംഗ്ലീഷ്|inglish/.test(low),mix=/mix|both|രണ്ടും/.test(low);
+  const lang=/hinglish|हिंग्लिश/.test(low)||(hi&&(en||mix))?"hinglish":/manglish|മംഗ്ലീഷ്/.test(low)||(ml&&(en||mix))?"mixed":hi?"hi":ml?"ml":en?"en":mix?"mixed":"";
   const rate=/slow|pathukke|പതുക്കെ/.test(low)?"0.8":/fast|quick|vegam|വേഗം|വേഗത്തിൽ/.test(low)?"1.3":/normal|sadharana|സാധാരണ/.test(low)?"1":"";
   if(rate)$(`[name=rate][value="${rate}"]`).checked=true;
-  if(!lang)return rate?"Speed set. Now say Malayalam, English, or both.":false;
-  $(`[name=speak][value="${lang}"]`).checked=true;tip();const c=cur();await speak(P.ok[c.lang==="ml"?1:0],c.lang,c.rate);$("#next").click();return true};
+  if(!lang)return rate?"Speed set. Now say Malayalam, Hindi or English.":false;
+  $(`[name=speak][value="${lang}"]`).checked=true;tip();const c=cur();await speak(P.ok[LI[c.lang]],c.lang,c.rate);$("#next").click();return true};
  (async()=>{const v0=VIEWN;await speak(tx("prefs"),"en");if(VIEWN===v0)hearStep("en-IN",parse)})()}
 function about(acct){shell(5,"About you",`<label class="l" for="nm">Your name</label><input id="nm" type="text" value="${esc(U.name)}" autocomplete="off">
  <button class="btn alt full" id="mic">${ic("mic")}Answer by voice</button>
@@ -617,19 +698,22 @@ function about(acct){shell(5,"About you",`<label class="l" for="nm">Your name</l
  <p class="err" id="err" role="alert"></p><button class="btn full" id="next">Continue to PIN</button>`,true);
  const flow=async()=>{const v0=VIEWN,L=recLang();
   let t=await askHear(U.name?`Is your name ${U.name}? Say yes, or say your name.`:"Please say your name.",
-   U.name?`നിങ്ങളുടെ പേര് ${U.name} ആണോ? അതെ എന്ന് പറയൂ, അല്ലെങ്കിൽ പേര് പറയൂ.`:"നിങ്ങളുടെ പേര് പറയൂ.",L);
+   U.name?`നിങ്ങളുടെ പേര് ${U.name} ആണോ? അതെ എന്ന് പറയൂ, അല്ലെങ്കിൽ പേര് പറയൂ.`:"നിങ്ങളുടെ പേര് പറയൂ.",
+   U.name?`क्या आपका नाम ${U.name} है? हां बोलिए, या अपना नाम बोलिए।`:"अपना नाम बोलिए।",L);
   if(t===null||VIEWN!==v0)return;
   const nameFrom=s=>s&&!isYes(s)&&!isNo(s)?cleanName(s):"";   // "yes" or "no" is an answer, never a name
   let n=nameFrom(t);
-  if(!n&&t&&!(U.name&&isYes(t))){t=await askHear("Please say your name.","നിങ്ങളുടെ പേര് പറയൂ.",L);if(t===null||VIEWN!==v0)return;n=nameFrom(t)}
+  if(!n&&t&&!(U.name&&isYes(t))){t=await askHear("Please say your name.","നിങ്ങളുടെ പേര് പറയൂ.","अपना नाम बोलिए।",L);if(t===null||VIEWN!==v0)return;n=nameFrom(t)}
   if(n)$("#nm").value=n;
   if(!$("#nm").value.trim())return;   // the name can be typed instead
-  t=await askHear("Would you like to add an emergency contact? Say their name, or say skip.","അടിയന്തര കോൺടാക്റ്റിനെ ചേർക്കണോ? അവരുടെ പേര് പറയൂ, അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ.",L);
+  t=await askHear("Would you like to add an emergency contact? Say their name, or say skip.","അടിയന്തര കോൺടാക്റ്റിനെ ചേർക്കണോ? അവരുടെ പേര് പറയൂ, അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ.",
+   "क्या आप कोई इमरजेंसी कॉन्टैक्ट जोड़ना चाहेंगे? उनका नाम बोलिए, या छोड़ो बोलिए।",L);
   if(t===null||VIEWN!==v0)return;
   if(t&&!isNo(t)){$("#en").value=cleanName(t);
    let d="";for(let i=0;i<2&&d.length!==10;i++){   // a contact is kept only with all ten digits
     const num=await askHear(i?`I heard ${d.length} digits. Please say all ten digits, or say skip.`:"Say their ten digit mobile number.",
-     i?"പത്ത് അക്കങ്ങളും പറയൂ, അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ.":"അവരുടെ പത്തക്ക മൊബൈൽ നമ്പർ പറയൂ.","en-IN");
+     i?"പത്ത് അക്കങ്ങളും പറയൂ, അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ.":"അവരുടെ പത്തക്ക മൊബൈൽ നമ്പർ പറയൂ.",
+     i?`मैंने ${d.length} अंक सुने। कृपया पूरे दस अंक बोलिए, या छोड़ो बोलिए।`:"उनका दस अंकों का मोबाइल नंबर बोलिए।","en-IN");
     if(num===null||VIEWN!==v0)return;if(!num||isNo(num))break;d=digits(num)}
    if(d.length===10)$("#em").value=d;else $("#en").value=""}
   $("#next").click()};
@@ -649,7 +733,8 @@ const SMAP={success:["check","Successful"],failed:["x","Failed"],cancelled:["min
 let UPIL="";
 function setChip(){const c=$("#eng");if(c)c.textContent=(ENG.stt?"Voice recognition: Whisper":"Voice recognition: browser")+(UPIL?" · Payments: "+UPIL:"")}
 const TRY={en:["What is my balance?","Send 300 rupees to 98476 54321","Send 412 rupees to Ashok Kumar","Last transactions"],
- ml:["Ente balance ethra aanu?","Priya-kku 412 roopa ayakkanam","Last transactions paranju tharamo?"]};
+ ml:["Ente balance ethra aanu?","Priya-kku 412 roopa ayakkanam","Last transactions paranju tharamo?"],
+ hi:["मेरा बैलेंस कितना है?","98476 54321 को 300 रुपये भेजो","Ashok Kumar ko 412 rupaye bhejo","पिछले लेन-देन बताओ"]};
 async function home(start){view(`${topbar(true)}
  <section class="stage" aria-labelledby="h-talk">
   <div class="stage-top"><h2 class="vlabel" id="h-talk"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Vaani says</h2><p class="wake" id="wake" aria-live="polite"></p></div>
@@ -682,8 +767,8 @@ async function home(start){view(`${topbar(true)}
  setChip();wakeChip();EX.forEach(e=>{const b=document.createElement("button");b.className="btn alt small";b.textContent=e;b.onclick=()=>turn(e,1);$("#chips").append(b)});
  const nz=document.createElement("button");nz.className="btn alt small";nz.textContent="Simulate noise";nz.onclick=()=>turn("mmm krrr",.3);$("#chips").append(nz);
  $("#talk").onclick=()=>{if(FINISH&&FINISH())return;if(ACTIVE){stopAll();startWake();return}
-  if(ASKING){stopWake();ACTIVE=true;SILENT=0;SAID=1;listen();return}   // Vaani asked something: the tap is to answer it
-  stopWake();ACTIVE=true;SILENT=0;SAID=0;mode("idle");api("/api/turn",{start:true}).then(handle).catch(relogin)};
+  if(ASKING){stopWake();ACTIVE=true;VTRUST=true;SILENT=0;SAID=1;listen();return}   // Vaani asked something: the tap is to answer it
+  stopWake();ACTIVE=true;VTRUST=true;SILENT=0;SAID=0;mode("idle");api("/api/turn",{start:true}).then(handle).catch(relogin)};
  const ask={bal:"What is my balance?",tx:"Last transactions",help:"I need help"};
  $("#htx").onclick=()=>{window.scrollTo(0,0);turn(ask.tx,1)};
  $$(".bar [data-act]").forEach(b=>b.onclick=()=>{const a=b.dataset.act;window.scrollTo(0,0);if(a==="send")sayThis("Send money");else if(a==="help")sayThis(ask.help);else turn(ask[a],1)});   // Send and Help ask a question back, so Vaani listens for the answer
@@ -703,8 +788,8 @@ async function home(start){view(`${topbar(true)}
   try{await api("/api/contacts/mine/clear",{});U.mc=0;mcNote();$("#say").textContent=tx("mc_forget");speak(tx("mc_forget"))}catch(e){relogin(e)}};
  $("#openset").onclick=openSettings;await refresh();
  if(!start)return startWake();
- try{const r=await api("/api/turn",{start:true,first:start==="new"});$("#say").textContent=r.say;await speak(r.say,r.lang,null,r.say_en)}catch(e){return relogin(e)}
- if(WAKE&&$("#talk")){ACTIVE=true;SILENT=0;SAID=0;listen()}else startWake()}   // "What would you like to do today?" is answered without a tap
+ try{const r=await api("/api/turn",{start:true,first:start==="new"});$("#say").textContent=r.say;$("#say").lang=U.lang;await speak(r.say,r.lang,null,r.say_en)}catch(e){return relogin(e)}
+ if(WAKE&&$("#talk")){ACTIVE=true;VTRUST=true;SILENT=0;SAID=0;listen()}else startWake()}   // "What would you like to do today?" is answered without a tap
 let SEL=null;
 async function refresh(){try{const [m,h]=await Promise.all([api("/api/me"),api("/api/history")]);ENG=m.engines||ENG;UPIL=(m.upi||{}).label||"";setChip();U.bio=!!m.bio;U.mc=m.my_contacts||0;Object.assign(U,{acct:m.account,masked:m.masked,vpa:m.vpa});mcNote();
  if(!$("#tx"))return;HIST=h.items;const hs=$("#answer .hist");if(hs)hs.outerHTML=histHTML(HIST);
@@ -714,10 +799,10 @@ async function refresh(){try{const [m,h]=await Promise.all([api("/api/me"),api("
  $("#tx").innerHTML=h.items.length?h.items.slice(0,5).map(txRow).join("")
   :`<li class="empty"><p class="note">No payments yet. Say: “Send 100 rupees to Ashok Kumar”.</p></li>`}catch(e){}}
 /* Tapping a suggestion or a person is the same as saying it: Vaani answers, then listens for the reply. */
-function sayThis(t){if(!$("#talk"))return;stopAll();stopWake();ACTIVE=true;SILENT=0;SAID=1;window.scrollTo(0,0);turn(t,1)}
+function sayThis(t){if(!$("#talk"))return;stopAll();stopWake();ACTIVE=true;VTRUST=true;SILENT=0;SAID=1;window.scrollTo(0,0);turn(t,1)}
 function payTo(name){sayThis("Send money to "+name)}
 function tryChips(){const row=$("#tryrow");if(!row)return;row.innerHTML="";
- TRY[U.lang==="ml"?"ml":"en"].forEach(t=>{const b=document.createElement("button");b.textContent="“"+t+"”";b.onclick=()=>sayThis(t);row.append(b)})}
+ (TRY[U.lang]||TRY.en).forEach(t=>{const b=document.createElement("button");b.textContent="“"+t+"”";b.onclick=()=>sayThis(t);row.append(b)})}
 let HIST=[],ASKING=false;   // ASKING: Vaani is waiting for an answer (who, how much, yes or no)
 const txRow=i=>{const s=SMAP[i.status]||["",i.status],d=new Date(i.created*1000).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
  return `<li><div class="av" aria-hidden="true">${esc(i.name[0])}</div><div class="who">${esc(i.name)}</div><div class="amt num">${rupee(i.amount)}</div><div class="meta">${d}</div><div class="st ${i.status}">${s[0]?ic(s[0],16):""}${s[1]}</div>${i.rrn?`<div class="ref meta">UPI ref <span class="mono">${fmtRef(i.rrn)}</span></div>`:""}</li>`};
@@ -753,7 +838,7 @@ async function find(){const q=$("#q").value.trim();if(!q)return;let r;try{r=awai
 function choices(r){const y=$("#yn");if(!y)return;y.innerHTML="";y.hidden=true;let opts=[];
  if(r.state==="VERIFY"||r.state==="HELP_CONFIRM")opts=[["Yes","yes"],["No","no"]];else if(r.state==="PICK")opts=[["1","one"],["2","two"],["3","three"]];
  opts.forEach(([t,v])=>{const b=document.createElement("button");b.className="btn"+(t==="No"?" alt":"");b.textContent=t;b.onclick=()=>{stopAudio();hush();turn(v,1)};y.append(b)});y.hidden=!opts.length}
-async function handle(r){if(!$("#say"))return;if(r.lang)U.lang=r.lang;if(r.bio!=null)U.bio=r.bio;$("#say").textContent=r.say;$("#say").lang=U.lang==="ml"?"ml":"en";$("#say").classList.toggle("long",r.say.length>90);ASKING=!!r.state&&r.state!=="IDLE";showAnswer(r);tryChips();
+async function handle(r){if(!$("#say"))return;if(r.lang)U.lang=r.lang;if(r.bio!=null)U.bio=r.bio;$("#say").textContent=r.say;$("#say").lang=U.lang;$("#say").classList.toggle("long",r.say.length>90);ASKING=!!r.state&&r.state!=="IDLE";showAnswer(r);tryChips();
  choices(r);refresh();
  if(r.needs_pin&&r.pending){const p=r.pending;await speak(r.say,null,null,r.say_en);
   if(U.bio&&window.PublicKeyCredential){mode("think");try{return handle(await bioPay(p.id))}   // the phone asks for the fingerprint or face
@@ -772,18 +857,48 @@ async function cancelPay(id){try{handle(await api("/api/pay/cancel",{pending_id:
 function stopAll(){ACTIVE=false;LID++;FINISH=null;stopAudio();try{STOPREC&&STOPREC()}catch(e){}try{SRR&&SRR.abort()}catch(e){}mode("idle")}
 
 /* ---------- settings ---------- */
+function vpSettings(){const p=vp(),n=$("#s_vpn");if(!n)return;
+ n.textContent=(!p?"Off: hands-free answers any voice. Teach Vaani your voice, and only you can start it by saying “Hey Vaani”. Your voiceprint stays on this device."
+  +(vHandsFree()?"":" On this phone, checking voices hands-free also needs Whisper on the server."):
+  !vHandsFree()?"On, but this phone cannot check voices while it listens for “Hey Vaani” (that needs Whisper on the server), so hands-free is paused. Tap the big button to talk.":
+  `On since ${new Date(p.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"})}: only your voice can start Vaani hands-free. Tapping the big button always works, and payments still need your PIN or fingerprint.`)
+  +(WAKE?"":" Hands-free is off, so this applies once you turn it on.");
+ $("#s_vp").textContent=p?"Teach my voice again":"Teach Vaani my voice";$("#s_vptest").hidden=$("#s_vpoff").hidden=!p;
+ $("#s_vp").onclick=vpTeach;$("#s_vptest").onclick=vpTest;$("#s_vpoff").onclick=()=>{vpSave(null);vpMsg("");speak(tx("vl_off"));vpSettings();wakeChip()}}
+function vpMsg(m,step,sent){const box=$("#s_vpt");if(!box)return;box.hidden=!m&&!sent;$("#s_vpm").textContent=m||"";
+ if(step!=null)$("#s_vpk").textContent=step;if(sent!=null){const e=$("#s_vps");e.textContent=sent;e.lang=U.lang}}
+const vpLevel=l=>{const i=$("#s_vpl");if(i)i.style.transform=`scaleX(${Math.min(1,l*9)})`};
+async function vpRecord(V){const box=$("#s_vpt");box.classList.add("rec");try{return await V.recordSentence({onLevel:vpLevel})}finally{box.classList.remove("rec");vpLevel(0)}}   // the level bar shows only while recording
+async function vpBusy(job){if(VBUSY)return;VBUSY=true;const bs=["#s_vp","#s_vptest","#s_vpoff","#s_save","#s_sample"].map(x=>$(x));bs.forEach(b=>b.disabled=true);
+ try{await job()}catch(e){vpMsg(e&&e.name==="NotAllowedError"?"The microphone is blocked. Allow it for this site, then try again.":(e&&e.message)||"Something went wrong.","","")}
+ finally{VBUSY=false;bs.forEach(b=>b.disabled=false);vpLevel(0);vpSettings()}}
+const vpTeach=()=>vpBusy(async()=>{vTapOff();vpMsg("Getting the voice check ready. The first time, this downloads about 40 MB.","","");
+ const V=await voiceLib();await V.ready();await speak(tx("vl_intro"));
+ const S=VSENT[U.lang]||VSENT.en,E=[];let tries=0;
+ for(let i=0;i<S.length;){vpMsg("Say it after Vaani.",`Sentence ${i+1} of ${S.length}`,S[i]);await speak(tx("vl_say")+" "+S[i]);
+  vpMsg("Listening. Speak now.");const sp=V.speech(await vpRecord(V));
+  if(sp.secs<0.8){if(++tries>4)throw new Error(tx("vl_again"));vpMsg(tx("vl_again"));await speak(tx("vl_again"));continue}
+  E.push(await V.embed(sp.pcm));i++}
+ const pairs=[[0,1],[0,2],[1,2]].map(([a,b])=>V.cos(E[a],E[b])),avg=pairs.reduce((a,b)=>a+b)/pairs.length;
+ if(Math.min(...pairs)<0.4){vpMsg(tx("vl_mismatch"),"","");return speak(tx("vl_mismatch"))}
+ vpSave({e:V.makePrint(E),thr:+Math.min(.5,Math.max(.4,.6*avg)).toFixed(3),at:Date.now()});   // a steady voice while teaching: a slightly stricter check
+ vpMsg(tx("vl_done"),"","");await speak(tx("vl_done"))});
+const vpTest=()=>vpBusy(async()=>{const V=await voiceLib();vpMsg(tx("vl_test_say"),"","");await speak(tx("vl_test_say"));vpMsg("Listening. Speak now.");
+ const r=await vJudge(await vpRecord(V)),m=!r||r.short?tx("vl_again"):tx(r.ok?"vl_test_yes":"vl_test_no");
+ vpMsg(m+(r&&!r.short?` Match ${Math.round(Math.max(0,r.score)*100)}%, needs ${Math.round(vp().thr*100)}%.`:""),"","");await speak(m)});
 function openSettings(){const d=$("#set");stopAll();stopWake();const set=(n,v)=>{const e=$(`[name=${n}][value="${v}"]`);e&&(e.checked=true)};
- set("s_speak",U.speak);set("s_rate",String(U.rate===1.3||U.rate===0.8?U.rate:1));set("s_wait",String(WAIT));set("s_wake",WAKE?"on":"off");
- const cur=()=>{const s=$("[name=s_speak]:checked").value;return {speak:s,lang:replyLang(s),rate:+$("[name=s_rate]:checked").value}};
+ set("s_speak",choiceOf(U));set("s_rate",String(U.rate===1.3||U.rate===0.8?U.rate:1));set("s_wait",String(WAIT));set("s_wake",WAKE?"on":"off");
+ const cur=()=>({...fromChoice($("[name=s_speak]:checked").value),rate:+$("[name=s_rate]:checked").value});
  const bioUI=async()=>{const can=await bioAvail(),b=$("#s_bio");
   $("#s_bion").textContent=U.bio?"On: approve payments with your fingerprint or face. Your PIN still works.":can?"Off: payments are approved with your PIN.":"This phone or browser cannot use fingerprint or face here. Payments are approved with your PIN.";
   b.hidden=!U.bio&&!can;b.innerHTML=U.bio?"Turn off fingerprint or face":ic("finger")+"Turn on fingerprint or face";
   b.onclick=async()=>{try{if(U.bio){await api("/api/passkey/remove",{});U.bio=false;speak(tx("bio_off"))}else{await bioRegister();speak(tx("bio_on"))}}
    catch(e){if(e.status===401||e.status===403){d.close();return relogin(e)}speak(e.name==="NotAllowedError"?tx("bio_skip"):e.message)}bioUI()}};bioUI();
- $("#s_sample").onclick=()=>{const c=cur();speak(P.sample[c.lang==="ml"?1:0],c.lang,c.rate)};
+ vpSettings();vpMsg("");
+ $("#s_sample").onclick=()=>{const c=cur();speak(P.sample[LI[c.lang]],c.lang,c.rate)};
  $("#s_save").onclick=async()=>{const c=cur();WAIT=+$("[name=s_wait]:checked").value;store.set("vaani_wait",WAIT);WAKE=$("[name=s_wake]:checked").value==="on";store.set("vaani_wake",WAKE?"on":"off");
   try{await api("/api/profile/settings",c);Object.assign(U,c);d.close();speak(tx("saved"));refresh()}catch(e){speak(e.message)}};
- $("#s_out").onclick=()=>{d.close();stopAll();stopWake();TOK="";store.del("vaani_session");U={name:"",lang:"en",speak:"mixed",rate:1};welcome()};$("#s_close").onclick=()=>d.close();
+ $("#s_out").onclick=()=>{d.close();stopAll();stopWake();vTapOff();TOK="";store.del("vaani_session");U={name:"",lang:"en",speak:"mixed",rate:1};welcome()};$("#s_close").onclick=()=>d.close();
  d.onclose=()=>{wakeChip();if(TOK&&$("#talk"))startWake()};d.showModal()}
 welcome();
 </script>

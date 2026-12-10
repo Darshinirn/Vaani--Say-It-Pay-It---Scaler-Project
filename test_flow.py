@@ -553,3 +553,45 @@ def test_opening_the_app_again_forgets_an_unanswered_question():
     r = c.post("/api/turn", json={"start": True}, headers=h).json()   # the app is opened again: "What would you like to do today?"
     assert r["state"] == "IDLE" and r["payee"] is None, r
     r = say(h, "yes"); assert not r["needs_pin"] and r["state"] == "IDLE", r
+
+# ---------- Hindi and Hinglish ----------
+def test_hindi_and_hinglish_are_understood_and_answered_in_hindi():
+    h = login(lang="hi")
+    r = say(h, "मेरा बैलेंस कितना है?"); assert r["show"] == "balance" and "बैलेंस" in r["say"] and r["say_en"].startswith("The balance"), r
+    assert say(h, "mera balance kitna hai")["show"] == "balance"                     # Hinglish, in Latin letters
+    r = say(h, "प्रिया नायर को पांच सौ रुपये भेजो"); p = r["payee"]                  # a Kerala name written in Devanagari
+    assert r["state"] == "VERIFY" and p["name"] == "Priya Nair" and p["amount"] == 500, r
+    r = say(h, "हां"); assert r["needs_pin"] and "500 रुपये" in r["say"], r
+    r = pay(h, r["pending"]["id"], "2468"); assert r["result"] == "success" and "भेज दिए गए" in r["say"], r
+    r = say(h, "Ashok Kumar ko 412 rupaye bhejo"); assert r["payee"]["name"] == "Ashok Kumar" and r["payee"]["amount"] == 412, r
+    assert say(h, "nahi ji")["state"] == "IDLE"                                       # a polite no is still no
+    say(h, "Ashok Kumar ko 412 rupaye bhejo"); assert say(h, "मत भेजो")["state"] == "IDLE"   # "don't send" is not a yes
+    r = say(h, "पिछले लेन-देन बताओ"); assert r["show"] == "history" and "Priya Nair को 500 रुपये, सफल" in r["say"], r
+
+@pytest.mark.parametrize("said,rupees", [("पांच सौ रुपये", 500), ("paanch sau", 500), ("ढाई सौ", 250), ("डेढ़ हज़ार", 1500), ("साढ़े तीन सौ", 350),
+    ("पौने पांच सौ", 475), ("do hazaar teen sau", 2300), ("teen sau pachaas", 350), ("5 हज़ार", 5000), ("pandrah sau", 1500),
+    ("Priya Das ko 300 bhejo", 300), ("Priya Das ko paanch sau bhej do", 500), ("bhej do", None), ("ek baar aur", None), ("das rupaye", 10)])
+def test_hindi_amounts(said, rupees):   # "bhej do" (do = give), "ek baar" (once) and Priya Das are not numbers
+    assert vaani.amount(said) == rupees
+
+def test_hindi_can_be_chosen_at_sign_up_in_settings_or_by_voice():
+    h = login(lang="hi"); assert "स्वागत" in c.post("/api/turn", json={"start": True}, headers=h).json()["say"]
+    r = c.post("/api/profile/settings", json={"lang": "hi", "speak": "mixed"}, headers=h).json(); assert (r["lang"], r["speak"]) == ("hi", "mixed")   # Hinglish
+    assert say(h, "English mein baat karo")["say"] == "Okay, I will reply in English."
+    assert c.get("/api/me", headers=h).json()["speak"] == "en"                       # and is now heard in English, not as Manglish
+    r = say(h, "change language to Hindi"); assert r["lang"] == "hi" and "हिंदी" in r["say"], r
+    assert say(h, "Hindi")["say"].startswith("मैं हिंदी में ही"), "a language name alone keeps the language"
+    assert say(login(mob="9000000002"), "change language from English to Hindi")["lang"] == "hi"   # the language named last
+
+def test_a_phone_contact_saved_in_hindi_is_found_and_checked_at_the_bank():
+    h = login(lang="hi"); add_mine(h, [{"name": "बिजली ऑफिस", "tel": ["98476 54321"]}])
+    r = say(h, "बिजली ऑफिस को 300 भेजो"); p = r["payee"]
+    assert p["differs"] and p["bank_name"] == "Priya Nair" and p["amount"] == 300 and r["say"].startswith("ध्यान दीजिए"), r
+
+# ---------- "Only my voice": the on-device voice check's files ----------
+@pytest.mark.parametrize("name,kind", [("voiceid.js", "javascript"), ("ort.wasm.min.js", "javascript"), ("ort-wasm-simd-threaded.mjs", "javascript"),
+                                       ("ort-wasm-simd-threaded.wasm", "application/wasm"), ("wespeaker-resnet34-LM.onnx", "")])
+def test_the_voice_check_runs_from_this_server(name, kind):   # module scripts and WebAssembly are refused by browsers without their proper types
+    r = c.head("/static/voice/" + name)
+    assert r.status_code == 200 and kind in r.headers["content-type"], (name, r.headers.get("content-type"))
+    if name.endswith(".onnx"): assert int(r.headers["content-length"]) > 20_000_000

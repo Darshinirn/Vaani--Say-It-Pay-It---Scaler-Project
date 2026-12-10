@@ -296,7 +296,7 @@ def hpin(pin, salt): return hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, 10
 def mask(no): return "XXXXXX" + no[-4:]
 def day0(): return now() - now() % 86400
 
-# ---------- what Vaani says: English, Malayalam ----------
+# ---------- what Vaani says: English, Malayalam, Hindi ----------
 M = {
  "welcome_new": ("Welcome to Vaani, {n}. You can check your balance or send money. What would you like to do?", "വാണിയിലേക്ക് സ്വാഗതം, {n}. ബാലൻസ് നോക്കാം, പണം അയക്കാം. എന്താണ് ചെയ്യേണ്ടത്?"),
  "welcome_back": ("Welcome back, {n}. What would you like to do today?", "വീണ്ടും സ്വാഗതം, {n}. ഇന്ന് എന്താണ് ചെയ്യേണ്ടത്?"),
@@ -362,22 +362,94 @@ M = {
  "lang_keep": ("I will keep replying in {ln}. To change it, open Settings, or say: change language.", "ഞാൻ {ln}-ൽ തന്നെ മറുപടി നൽകും. മാറ്റാൻ സെറ്റിംഗ്സ് തുറക്കൂ, അല്ലെങ്കിൽ ഭാഷ മാറ്റൂ എന്ന് പറയൂ."),
 }
 M["success_ref"] = tuple(m.replace(". ", f". {r} ", 1) for m, r in zip(M["success"], ("UPI reference number ends in {r}.", "യുപിഐ റഫറൻസ് നമ്പർ {r}-ൽ അവസാനിക്കുന്നു.")))
-WHY = {"U30": ("the receiving bank did not accept it", "സ്വീകരിക്കുന്ന ബാങ്ക് സ്വീകരിച്ചില്ല")}   # NPCI-style codes, said plainly
-# Every Malayalam reply also gets its English twin (EN_OF), so a browser with no Malayalam voice can say the same reply
+WHY = {"U30": ("the receiving bank did not accept it", "സ്വീകരിക്കുന്ന ബാങ്ക് സ്വീകരിച്ചില്ല", "पैसे पाने वाले बैंक ने इसे स्वीकार नहीं किया")}   # NPCI-style codes, said plainly
+M["lang_hi"] = ("Okay, I will reply in Hindi.", "ശരി, ഇനി ഹിന്ദിയിൽ മറുപടി നൽകാം.")
+# Hindi in everyday words, the way people say them (बैलेंस, अकाउंट, पेमेंट, पिन). Vaani speaks as a woman: "सकती हूं", "दूंगी".
+HI = {
+ "welcome_new": "वाणी में आपका स्वागत है, {n}। आप बैलेंस देख सकते हैं या पैसे भेज सकते हैं। बताइए, क्या करना है?",
+ "welcome_back": "फिर से स्वागत है, {n}। आज क्या करना है?",
+ "bal": "आपके {acct} अकाउंट में {a} रुपये का बैलेंस है।",
+ "noheard": "मैं ठीक से सुन नहीं पाई। कृपया एक बार फिर बोलिए।",
+ "numbers": "चलिए नंबर से करते हैं। बैलेंस के लिए एक बोलिए, पैसे भेजने के लिए दो, और पिछले पेमेंट के लिए तीन।",
+ "unknown": "मैं आपका बैलेंस बता सकती हूं, पैसे भेज सकती हूं, कॉन्टैक्ट ढूंढ सकती हूं, पिछले पेमेंट सुना सकती हूं, पेमेंट का स्टेटस बता सकती हूं, भाषा बदल सकती हूं, या आपके इमरजेंसी कॉन्टैक्ट को कॉल कर सकती हूं।",
+ "askpayee": "किसे भेजना है?",
+ "askamt": "{n} को कितने रुपये भेजने हैं?",
+ "notfound": "यह कॉन्टैक्ट डेमो डायरेक्टरी में नहीं है। कुछ भी तैयार नहीं किया गया।",
+ "found_mine": "आपके फ़ोन कॉन्टैक्ट में {n} मिले। मोबाइल नंबर {l} पर खत्म होता है। क्या आप इन्हें पैसे भेजना चाहते हैं? हां या नहीं बोलिए।",
+ "notfound_mine": "यह नाम आपके फ़ोन कॉन्टैक्ट या डेमो डायरेक्टरी में नहीं मिला। कुछ भी तैयार नहीं किया गया।",
+ "addc": "फ़ोन से लोगों को जोड़ने के लिए स्क्रीन पर Add from phone contacts बटन दबाइए। किसे जोड़ना है, यह आप चुनते हैं।",
+ "found": "{c} में {n} मिले। रजिस्टर्ड मोबाइल नंबर {l} पर खत्म होता है। क्या आप इन्हें पैसे भेजना चाहते हैं? हां या नहीं बोलिए।",
+ "pick": "मुझे ये मिले: {o}। एक, दो या तीन बोलिए।",
+ "narrow": "इस नाम के {k} कॉन्टैक्ट हैं। कृपया पूरा नाम, शहर, या मोबाइल नंबर के आखिरी चार अंक बोलिए।",
+ "contacts": "मुझे ये मिले: {o}।",
+ "confirm_pay": "आप अपने {acct} अकाउंट से {n} को {a} रुपये भेज रहे हैं। इस डेमो पेमेंट को मंज़ूरी देने के लिए कीपैड पर अपना चार अंकों का पिन डालिए।",
+ "confirm_bio": "आप अपने {acct} अकाउंट से {n} को {a} रुपये भेज रहे हैं। फिंगरप्रिंट या चेहरे से मंज़ूरी दीजिए, या अपना पिन टाइप कीजिए।",
+ "pinvoice": "कृपया अपना पिन कीपैड पर टाइप कीजिए। पिन कभी भी बोलकर मत बताइए।",
+ "badpin": "पिन सही नहीं था। पैसे नहीं भेजे गए। आपके पास {k} कोशिशें बची हैं।",
+ "locked": "कई बार गलत पिन डाला गया। पेमेंट 5 मिनट के लिए बंद कर दिए गए हैं। पैसे नहीं भेजे गए।",
+ "expired": "इस पेमेंट का समय खत्म हो गया। पैसे नहीं भेजे गए। कृपया फिर से शुरू कीजिए।",
+ "success": "{n} को {a} रुपये भेज दिए गए। आपका बचा हुआ बैलेंस {b} रुपये है।",
+ "success_ref": "{n} को {a} रुपये भेज दिए गए। यूपीआई रेफरेंस नंबर {r} पर खत्म होता है। आपका बचा हुआ बैलेंस {b} रुपये है।",
+ "upi_num": "{l} पर खत्म होने वाला नंबर यूपीआई पर {u}{c} के नाम से है। क्या आप {u} को पैसे भेजना चाहते हैं? हां या नहीं बोलिए।",
+ "upi_mine": "आपके फ़ोन कॉन्टैक्ट में {n} मिले। यूपीआई पर {l} पर खत्म होने वाला यह नंबर {u} के नाम से रजिस्टर्ड है। क्या आप {u} को पैसे भेजना चाहते हैं? हां या नहीं बोलिए।",
+ "upi_diff": "ध्यान दीजिए। आपके फ़ोन में {l} पर खत्म होने वाला नंबर {n} नाम से सेव है, लेकिन यूपीआई पर यह {u} के नाम से रजिस्टर्ड है। क्या आप {u} को पैसे भेजना चाहते हैं? हां या नहीं बोलिए।",
+ "upi_none": "{l} पर खत्म होने वाला नंबर यूपीआई पर नहीं है। कुछ भी तैयार नहीं किया गया।",
+ "upi_noname": "{l} पर खत्म होने वाले नंबर का टेस्ट यूपीआई अकाउंट है, लेकिन उस पर कोई नाम रजिस्टर्ड नहीं है, इसलिए मैं नहीं बता सकती कि यह किसका है। कुछ भी तैयार नहीं किया गया।",
+ "upi_self": "यह आपका अपना नंबर है। कुछ भी तैयार नहीं किया गया।",
+ "upi_full": "वाणी में आपकी कॉन्टैक्ट लिस्ट भर गई है। नए नंबर पर भेजने के लिए कुछ कॉन्टैक्ट हटाइए। कुछ भी तैयार नहीं किया गया।",
+ "upi_down": "अभी यूपीआई से संपर्क नहीं हो पाया। पैसे नहीं भेजे गए। एक मिनट बाद फिर कोशिश कीजिए।",
+ "notupi": "यह नंबर यूपीआई पर नहीं है। पैसे नहीं भेजे गए।",
+ "declined": "आपके बैंक ने यह पेमेंट मना कर दिया: {why}। आपके अकाउंट से कोई पैसा नहीं कटा।",
+ "processing": "आपके बैंक ने अभी तक इस पेमेंट की पुष्टि नहीं की है। यह दो बार नहीं भेजा जाएगा। एक मिनट बाद मुझसे पेमेंट का स्टेटस पूछिए।",
+ "failed": "पेमेंट पूरा नहीं हो सका: {r}",
+ "cancelled": "रद्द कर दिया। पैसे नहीं भेजे गए।",
+ "over": "यह एक पेमेंट की टेस्ट लिमिट {lim} रुपये से ज़्यादा है। कुछ भी तैयार नहीं किया गया।",
+ "daylim": "इससे आज की टेस्ट लिमिट {lim} रुपये पार हो जाएगी। कुछ भी तैयार नहीं किया गया।",
+ "nobal": "इसके लिए आपका बैलेंस काफ़ी नहीं है। पैसे नहीं भेजे गए।",
+ "badamt": "रकम शून्य से ज़्यादा होनी चाहिए।",
+ "noacct": "आपका मुख्य अकाउंट नहीं मिला।",
+ "missing": "वह पेमेंट रिक्वेस्ट नहीं मिली।",
+ "scam": "यह धोखाधड़ी हो सकती है। मैंने रोक दिया है। किसी को भी पैसे देने से पहले घर के किसी सदस्य से बात कीजिए।",
+ "hist": "आपके पिछले पेमेंट: {i}।",
+ "nohist": "अभी तक कोई पेमेंट नहीं हुआ है।",
+ "status": "आपका पिछला पेमेंट: {n} को {a} रुपये, {s}।",
+ "yesno": "कृपया हां या नहीं बोलिए। आप स्क्रीन पर Yes या No भी दबा सकते हैं।",
+ "emerg_ask": "क्या मैं आपके इमरजेंसी कॉन्टैक्ट, {n}, को कॉल करूं? हां या नहीं बोलिए।",
+ "emerg_none": "आपने कोई इमरजेंसी कॉन्टैक्ट नहीं जोड़ा है।",
+ "emerg_call": "अभी {n} को कॉल कर रही हूं। यह डेमो है, इसलिए असली कॉल नहीं जाएगी।",
+ "lang_en": "ठीक है, अब मैं इंग्लिश में जवाब दूंगी।",
+ "lang_ml": "ठीक है, अब मैं मलयालम में जवाब दूंगी।",
+ "lang_hi": "ठीक है, अब मैं हिंदी में जवाब दूंगी।",
+ "bye": "ठीक है। जब भी ज़रूरत हो, हे वाणी बोलिए।",
+ "lang_keep": "मैं {ln} में ही जवाब देती रहूंगी। बदलने के लिए सेटिंग्स खोलिए, या बोलिए: भाषा बदलो।",
+}
+assert set(HI) == set(M), set(HI) ^ set(M)
+for _k in M: M[_k] = M[_k][:2] + (HI[_k],)
+LANGS = ("en", "ml", "hi")
+LI = {"en": 0, "ml": 1, "hi": 2}            # which wording a language uses
+LANG_NAME = {"en": ("English", "ഇംഗ്ലീഷ്", "इंग्लिश"), "ml": ("Malayalam", "മലയാളം", "मलयालम"), "hi": ("Hindi", "ഹിന്ദി", "हिंदी")}
+# Every Malayalam or Hindi reply also gets its English twin (EN_OF), so a browser with no Malayalam voice can say the same reply
 # naturally in English while the screen shows Malayalam. Cleared at the start of each request.
 EN_OF = {}
 def t(key, lang, **kw):
-    if lang != "ml": return M[key][0].format(**kw)
-    msg = M[key][1].format(**kw)
+    if lang not in ("ml", "hi"): return M[key][0].format(**kw)
+    msg = M[key][LI[lang]].format(**kw)
     EN_OF[msg] = M[key][0].format(**{k: EN_OF.get(v, v) if isinstance(v, str) else v for k, v in kw.items()})
     return msg
 def t2(key, lang, parts):   # a reply built from parts that are themselves worded per language: parts(lang) -> fields
     msg = t(key, lang, **parts(lang))
-    if lang == "ml": EN_OF[msg] = t(key, "en", **parts("en"))
+    if lang in ("ml", "hi"): EN_OF[msg] = t(key, "en", **parts("en"))
     return msg
 
-# ---------- understanding English, Malayalam and Manglish ----------
-def toks(x): return re.findall(r"[\w\u0d00-\u0d7f]+", x.lower())
+# ---------- understanding English, Malayalam, Manglish, Hindi and Hinglish ----------
+DV = "\u0900-\u0963\u0966-\u097f"          # Devanagari letters and signs, without the full stop "।"
+DV_RE = re.compile(f"[{DV}]")
+DV_NUKTA = str.maketrans({"\u0958": "\u0915", "\u0959": "\u0916", "\u095a": "\u0917", "\u095b": "\u091c", "\u095c": "\u0921",
+                          "\u095d": "\u0922", "\u095e": "\u092b", "\u095f": "\u092f", "\u093c": None, "\u0901": "\u0902",
+                          **{chr(0x0966 + i): str(i) for i in range(10)}})
+def dvfix(x): return x.translate(DV_NUKTA)   # one spelling for Hindi: no nukta dot (ज़ = ज), ँ written as ं, ५०० as 500
+def dv(words): return [dvfix(w) for w in words.split("|")]
+def toks(x): return re.findall(f"[\\w\u0d00-\u0d7f{DV}]+", x.lower())
 def has(x, words): return any(w in x for w in words)
 def sends(x): return has(x, SEND) or re.search(r"\bpay\b", x) is not None    # "pay" as a word, not "payment"
 # Malayalam-script entries include English words as Chrome writes them when it listens in Malayalam ("സെൻഡ്" = send).
@@ -401,6 +473,65 @@ YES = {"yes", "yeah", "yea", "ya", "yah", "yep", "yup", "s", "yas", "yash", "ok"
 NO = {"no", "nope", "nah", "not", "don", "dont", "wrong", "nahi", "alla", "illa", "venda", "vendaa", "vendaam",
       "വേണ്ട", "വേണ്ടാ", "അല്ല", "ഇല്ല", "നോ"}
 ORD = [{"1", "one", "onnu", "ഒന്ന്"}, {"2", "two", "randu", "രണ്ട്"}, {"3", "three", "moonnu", "മൂന്ന്"}]
+# Hindi and Hinglish: Devanagari as Chrome writes it when it listens in Hindi (English words too: "बैलेंस" = balance,
+# "सेंड" = send), and Hindi heard or typed in Latin letters ("mera balance kitna hai", "Priya ko 500 bhejo").
+SCAM += dv("पुलिस|ओटीपी|गिरफ्तार|केवाईसी|ब्लॉक|giraftar")
+CANCEL += dv("कैंसल|कैंसिल|रद्द|रुको|रुकिए|रहने दो|बंद करो|स्टॉप|ruko|rukiye|radd|rehne do|rahne do|band karo")
+REPEAT += dv("फिर से बोल|फिर से बता|दोबारा बोल|दोबारा बता|दुबारा बोल|क्या कहा|phir se bol|phir se bata|fir se bol|dobara bol|dobara bata|kya kaha")
+BAL += dv("बैलेंस|बेलेंस|बैलेन्स|कितने पैसे|कितना पैसा|खाते में कितना|शेष राशि|kitne paise|kitna paisa|khate mein kitna")
+HIST += dv("लेन-देन|लेनदेन|लेन देन|ट्रांजैक्शन|ट्रांजेक्शन|ट्रांसेक्शन|हिस्ट्री|स्टेटमेंट|पिछले पेमेंट|पिछली पेमेंट|पिछले भुगतान|lenden|len den|len-den|pichhle payment|pichle payment")
+STATUS += dv("स्टेटस")
+SEND += dv("भेज|ट्रांसफर|सेंड|दे दो|दे दीजिए|पे कर|पेमेंट कर|bhej|de do|dedo|de dijiye|pay kar|payment kar")
+EMERG += dv("इमरजेंसी|आपातकाल|imarjensi")
+HELP += dv("मदद|सहायता|हेल्प|madad|sahayata|sahayta")
+ADDC += dv("कॉन्टैक्ट जोड|कॉन्टैक्ट ऐड|contact jod|contact add")
+FIND += dv("ढूंढ|ढूढ|खोज|सर्च|कॉन्टैक्ट|dhundh|dhoondh|dhoond|khoj")
+LANGW += dv("भाषा|लैंग्वेज|में बात|में बोल|में जवाब|mein baat|mein bol|mein jawab|me baat|me bol")
+BYE += dv("धन्यवाद|शुक्रिया|थैंक यू|थैंक्यू|बाय|बस इतना|और कुछ नहीं|dhanyavaad|dhanyawad|shukriya|bas itna|aur kuch nahi")
+YES |= set(dv("हां|हा|हांजी|जी|ठीक|सही|बिल्कुल|बिलकुल|ओके|यस|करो|चलो|haan|haa|ha|haanji|hanji|theek|thik|sahi|bilkul|karo|chalo"))
+NO |= set(dv("नहीं|नही|ना|मत|गलत|नो|nahin|nai|na|mat|galat"))
+SOFT_YES = set(dv("ji|जी|karo|करो|chalo|चलो|theek|thik|ठीक|sahi|सही"))   # yes only when no "no" word is said with it: "nahi ji", "theek nahi"
+def yes_no(w):
+    no = bool(w & NO)
+    return bool((w - SOFT_YES) & YES) or (bool(w & SOFT_YES) and not no), no
+for _i, _w in enumerate(("ek|एक|pehla|pahla|पहला", "do|दो|doosra|dusra|दूसरा", "teen|तीन|teesra|tisra|तीसरा")): ORD[_i] |= set(dv(_w))
+# Hindi number words, 1 to 99, in Devanagari and in Latin letters. Hindi multiplies like English: "पांच सौ" / "paanch sau" = 500,
+# "दो हजार तीन सौ" = 2300, and has halves: "डेढ सौ" = 150, "ढाई सौ" = 250, "साढे तीन सौ" = 350, "पौने पांच सौ" = 475.
+HI_NUM = {}
+for _row in """1 एक ek|2 दो do|3 तीन teen tin|4 चार char chaar|5 पांच पाच paanch panch paach|6 छह छः छे chhah chhe chah che|7 सात saat sat|8 आठ aath ath|9 नौ nau
+10 दस das|11 ग्यारह gyarah gyaarah gyara|12 बारह barah baarah bara|13 तेरह terah tera|14 चौदह chaudah chauda|15 पंद्रह पन्द्रह pandrah pandra
+16 सोलह solah sola|17 सत्रह satrah satra|18 अठारह attharah atharah athara|19 उन्नीस unnees unnis|20 बीस bees bis|21 इक्कीस ikkees ikkis
+22 बाईस baees bais baais|23 तेईस teis teyis|24 चौबीस chaubees chaubis|25 पच्चीस pachchees pachees pachis pacchis|26 छब्बीस chhabbees chabbis
+27 सत्ताईस sattaees sattais|28 अट्ठाईस अठ्ठाईस atthaees atthais athais|29 उनतीस untees untis|30 तीस tees tis|31 इकतीस iktees iktis
+32 बत्तीस battees battis|33 तैंतीस taintees taintis|34 चौंतीस chauntees chauntis|35 पैंतीस paintees paintis|36 छत्तीस chhattees chhattis chattis
+37 सैंतीस saintees saintis|38 अड़तीस adtees adtis artis|39 उनतालीस untaalees untalis|40 चालीस chaalees chalis|41 इकतालीस iktaalees iktalis
+42 बयालीस bayaalees bayalis|43 तैंतालीस taintaalees taintalis|44 चवालीस चौवालीस chavaalees chawalis|45 पैंतालीस paintaalees paintalis
+46 छियालीस chhiyaalees chhiyalis|47 सैंतालीस saintaalees saintalis|48 अड़तालीस adtaalees artalis adtalis|49 उनचास unchaas unchas
+50 पचास pachaas pachas|51 इक्यावन ikyaavan ikyavan|52 बावन baavan bavan|53 तिरेपन tirepan|54 चौवन chauvan chauwan|55 पचपन pachpan
+56 छप्पन chhappan chappan|57 सत्तावन sattaavan sattavan|58 अट्ठावन atthaavan athavan|59 उनसठ unsath|60 साठ saath sath|61 इकसठ iksath
+62 बासठ baasath basath|63 तिरसठ tirsath|64 चौंसठ chaunsath|65 पैंसठ painsath|66 छियासठ chhiyaasath chhiyasath|67 सड़सठ sadsath sarsath
+68 अड़सठ adsath arsath|69 उनहत्तर unhattar|70 सत्तर sattar|71 इकहत्तर ikhattar|72 बहत्तर bahattar|73 तिहत्तर tihattar|74 चौहत्तर chauhattar
+75 पचहत्तर pachhattar pachattar|76 छिहत्तर chhihattar|77 सतहत्तर satahattar sathattar|78 अठहत्तर athahattar athattar|79 उन्यासी unyaasi unyasi
+80 अस्सी assi|81 इक्यासी ikyaasi ikyasi|82 बयासी bayaasi bayasi|83 तिरासी tiraasi tirasi|84 चौरासी chauraasi chaurasi|85 पचासी pachaasi pachasi
+86 छियासी chhiyaasi chhiyasi|87 सत्तासी sattaasi sattasi|88 अट्ठासी atthaasi athasi|89 नवासी navaasi navasi|90 नब्बे nabbe
+91 इक्यानबे ikyaanbe ikyanve|92 बानबे baanbe banve|93 तिरानबे tiraanbe tiranve|94 चौरानबे chauraanbe chauranve|95 पचानबे pachaanbe pachanve
+96 छियानबे chhiyaanbe chhiyanve|97 सत्तानबे sattaanbe sattanve|98 अट्ठानबे atthaanbe athanve|99 निन्यानबे ninyaanbe ninyanve""".replace("\n", "|").split("|"):
+    _v, *_ws = _row.split(); HI_NUM.update({dvfix(_x): int(_v) for _x in _ws})
+HI_MULT = {dvfix(k): v for k, v in {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000, "hajar": 1000, "hajaar": 1000, "हज़ार": 1000,
+                                    "lakh": 100000, "laakh": 100000, "लाख": 100000}.items()}
+HI_FRAC = {dvfix(k): v for k, v in {"dedh": 1.5, "डेढ़": 1.5, "dhai": 2.5, "dhaai": 2.5, "ढाई": 2.5}.items()}    # only before sau/hazaar/lakh
+HI_HALF = {dvfix(k): v for k, v in {"sadhe": .5, "saadhe": .5, "साढ़े": .5, "paune": -.25, "पौने": -.25}.items()}  # added to the next number
+RUPEE = set(dv("rupaye|rupaiye|rupay|rupee|rupees|rupya|rupiya|rs|रुपये|रुपए|रुपया|रूपये|रूपए|रुपय|रु"))
+# These also mean other things: "bhej do" (do = give), "ek baar" (once), Priya Das, "ke saath" (with), "tera" (your).
+HI_AMBIG = set(dv("do|दो|ek|एक|das|sath|saath|tera|bara"))
+# Words around a name in a Hindi request, never part of it ("Priya ko 500 rupaye bhej dijiye").
+HI_FILL = set(dv("को|के|की|का|लिए|मेरा|मेरी|मेरे|मुझे|है|हैं|कितना|कितने|कितनी|करो|कर|करना|कीजिए|करिए|दीजिए|दो|दे|भेजो|भेज|भेजना|भेजिए|भेजने|"
+                 "रुपये|रुपए|रुपया|रूपये|पैसे|पैसा|जी|भाई|भैया|दीदी|से|में|और|अभी|प्लीज|सेंड|ट्रांसफर|बैलेंस|पेमेंट|अकाउंट|खाते|खाता|बताओ|बताइए|"
+                 "बोलो|वाले|वाली|साहब|नंबर|मोबाइल|पर|वो|यह|ये|आप|आपका|हां|नहीं|ठीक|उसे|इसे|किसको|किसे|ko|ke|ki|ka|liye|mera|meri|mere|mujhe|"
+                 "hai|hain|kitna|kitne|kitni|karo|kar|karna|kijiye|kariye|dijiye|de|dedo|bhejo|bhej|bhejna|bhejiye|bhejne|rupaye|rupaiye|rupay|"
+                 "rupya|rupiya|paise|bhai|bhaiya|didi|se|mein|aur|abhi|jaldi|batao|bataiye|bolo|wale|waale|wali|sahab|saab|par|wo|woh|yeh|aap|"
+                 "aapka|haan|nahi|theek|usko|isko|kisko|kise|ji"))
+HI_SKIP = HI_FILL | ((set(HI_NUM) | set(HI_MULT) | set(HI_FRAC) | set(HI_HALF) | RUPEE) - HI_AMBIG)   # never a name
 # Malayalam and Manglish amounts add up word by word: "ആയിരത്തി അഞ്ഞൂറ്" / "aayirathi anjnooru" = 1000 + 500.
 # Malayalam script: a word counts when it is a stem below plus one of the endings in ML_END (നൂറ്, നൂറ്റി, ആയിരം, ആയിരത്തി).
 ML_NUM = {"ഒന്ന": 1, "രണ്ട": 2, "മൂന്ന": 3, "നാല": 4, "അഞ്ച": 5, "ആറ": 6, "ഏഴ": 7, "എട്ട": 8, "ഒമ്പത": 9, "ഒൻപത": 9,
@@ -447,15 +578,35 @@ ALIAS = {"പ്രിയ": "priya", "അശോക്": "ashok", "അശോക":
          "കൊച്ചി": "kochi", "തൃശ്ശൂർ": "thrissur", "തൃശൂർ": "thrissur", "കോഴിക്കോട്": "kozhikode", "തിരുവനന്തപുരം": "thiruvananthapuram",
          "കണ്ണൂർ": "kannur", "കൊല്ലം": "kollam", "പാലക്കാട്": "palakkad", "ആലപ്പുഴ": "alappuzha", "കോട്ടയം": "kottayam", "മലപ്പുറം": "malappuram"}
 ALIAS_ORDER = sorted(ALIAS, key=len, reverse=True)   # longest first, so a full name wins over its stem
+# The directory's names and towns as Chrome writes them when it listens in Hindi. Whole words only ("मेरी" is "my", not Mary).
+HI_ALIAS = {dvfix(k): v for k, v in {
+    "प्रिया": "priya", "अशोक": "ashok", "अनीता": "anitha", "अनिता": "anitha", "रवि": "ravi", "रवी": "ravi", "रविंद्रन": "ravindran",
+    "रवींद्रन": "ravindran", "रवीन्द्रन": "ravindran", "फातिमा": "fathima", "श्रीजीत": "sreejith", "श्रीजित": "sreejith", "मीरा": "meera",
+    "जोसेफ": "joseph", "सुरेश": "suresh", "लेखा": "lekha", "निखिल": "nikhil", "दिव्या": "divya", "अरुण": "arun", "स्नेहा": "sneha",
+    "मोहम्मद": "mohammed", "मुहम्मद": "mohammed", "अब्दुल": "abdul", "रम्या": "remya", "रेम्या": "remya", "विष्णु": "vishnu",
+    "गोपिका": "gopika", "थॉमस": "thomas", "थोमस": "thomas", "मैरी": "mary", "बीजू": "biju", "बिजु": "biju", "बिजू": "biju",
+    "सौम्या": "soumya", "हरि": "hari", "हरी": "hari", "दीपा": "deepa", "अनिल": "anil", "काव्या": "kavya", "राहुल": "rahul",
+    "शाइनी": "shiny", "लक्ष्मी": "lakshmi", "नायर": "nair", "मेनन": "menon", "कुमार": "kumar", "पिल्लई": "pillai", "पिल्लै": "pillai",
+    "मैथ्यू": "mathew", "कुरियन": "kurian", "दास": "das", "वर्मा": "varma", "अय्यर": "iyer", "रहमान": "rahman", "अली": "ali",
+    "जॉर्ज": "george", "जार्ज": "george", "कृष्णन": "krishnan", "वारियर": "warrier", "वारियार": "warrier", "पणिक्कर": "panicker",
+    "पनिक्कर": "panicker", "शर्मा": "sharma", "चाको": "chacko", "कोच्चि": "kochi", "कोची": "kochi", "त्रिशूर": "thrissur",
+    "कोझिकोड": "kozhikode", "कोझीकोड": "kozhikode", "तिरुवनंतपुरम": "thiruvananthapuram", "कन्नूर": "kannur", "कोल्लम": "kollam",
+    "पलक्कड़": "palakkad", "अलाप्पुझा": "alappuzha", "अलप्पुझा": "alappuzha", "कोट्टायम": "kottayam", "मलप्पुरम": "malappuram",
+    "मालाबार": "malabar", "केरल": "kerala", "केरला": "kerala", "रॉयल": "royal", "स्टोर्स": "stores", "स्टोर": "stores", "मेडिकल्स": "medicals",
+    "मेडिकल": "medicals", "बेकरी": "bakery", "रेस्टोरेंट": "restaurant", "रेस्टोरेन्ट": "restaurant", "कैफे": "cafe", "होटल": "hotel",
+    "सैलून": "salon", "टेलरिंग": "tailoring", "प्रिंटर्स": "printers", "हार्डवेयर": "hardware", "टेक्सटाइल्स": "textiles"}.items()}
 STOP = {"send", "transfer", "pay", "rupees", "rupee", "roopa", "rupa", "please", "the", "for", "kku", "inu", "and", "find", "search", "contact", "with", "from", "money", "mobile", "number"}
-def mlfix(x):   # one spelling for Malayalam letters that can be typed two ways, and no invisible joiners
+STOP |= {w for w in HI_SKIP if w.isascii()}
+def mlfix(x):   # one spelling for Malayalam and Hindi letters that can be typed two ways, and no invisible joiners
     for k, v in CHILLU.items(): x = x.replace(k, v)
-    return x.replace("‍", "").replace("‌", "")
+    return dvfix(x).replace("‍", "").replace("‌", "")
 def norm(x):
     x = mlfix(x.lower())
     for k in ALIAS_ORDER: x = x.replace(k, " " + ALIAS[k] + " ")
-    return x
-def qtok(x): return [w for w in re.findall(r"[a-z]+", norm(x)) if len(w) > 2 and w not in STOP and not w.startswith(("ayakk", "ayach", "cheyy", "rupe", "transf", "kodukk"))]
+    def hi_word(m):   # a Hindi word: a known name, a word around the name (dropped), or any other name spelled out in Latin letters
+        w = m.group(); return " " + (HI_ALIAS.get(w) or ("" if w in HI_SKIP or has(w, SEND) else roman(w))) + " "
+    return re.sub(f"[{DV}]+", hi_word, x)
+def qtok(x): return [w for w in re.findall(r"[a-z]+", norm(x)) if len(w) > 2 and w not in STOP and not w.startswith(("ayakk", "ayach", "cheyy", "rupe", "transf", "kodukk", "rupay", "rupai", "bhej", "hazaa", "hajaa"))]
 
 # Phone contacts can be saved in English or Malayalam script, and spoken in either. Both are turned into the same rough
 # sound-key ("അമ്മ" and "Amma" -> "ama", "ജോസഫ്" and "Joseph" -> skeleton "jsf") so a name matches however it was written.
@@ -465,14 +616,17 @@ ML_C = {"ക": "k", "ഖ": "kh", "ഗ": "g", "ഘ": "gh", "ങ": "ng", "ച": "c
 ML_V = {"അ": "a", "ആ": "aa", "ഇ": "i", "ഈ": "ee", "ഉ": "u", "ഊ": "oo", "ഋ": "ru", "എ": "e", "ഏ": "e", "ഐ": "ai", "ഒ": "o", "ഓ": "o", "ഔ": "au",
         "ം": "m", "ഃ": "h", "ൺ": "n", "ൻ": "n", "ർ": "r", "ൽ": "l", "ൾ": "l", "ൿ": "k"}
 ML_S = {"ാ": "aa", "ി": "i", "ീ": "ee", "ു": "u", "ൂ": "oo", "ൃ": "ru", "െ": "e", "േ": "e", "ൈ": "ai", "ൊ": "o", "ോ": "o", "ൌ": "au", "ൗ": "au"}
+DV_C = dict(zip("कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह", "k kh g gh ng ch chh j jh nj t th d dh n t th d dh n p ph b bh m y r l v sh sh s h".split()))
+DV_V = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ऋ": "ri", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऑ": "o", "ं": "n", "ः": "h"}
+DV_S = {"ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "ृ": "ri", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ॉ": "o", "ॅ": "e"}
 def roman(x):
-    out, vowel = [], False                          # vowel: the last consonant still carries its built-in "a"
+    out, vowel, hi = [], False, False   # vowel: the last consonant still carries its built-in "a", which Hindi drops at a word's end
     for ch in mlfix(x):
-        if ch in ML_C: out.append(("a" if vowel else "") + ML_C[ch]); vowel = True
-        elif ch in ML_S: out.append(ML_S[ch]); vowel = False
-        elif ch == "്": vowel = False
-        else: out.append(("a" if vowel else "") + (ML_V.get(ch) or ch)); vowel = False
-    return "".join(out) + ("a" if vowel else "")
+        if ch in ML_C or ch in DV_C: out.append(("a" if vowel else "") + (ML_C.get(ch) or DV_C[ch])); vowel, hi = True, ch in DV_C
+        elif ch in ML_S or ch in DV_S: out.append(ML_S.get(ch) or DV_S[ch]); vowel = False
+        elif ch in ("്", "्"): vowel = False
+        else: out.append(("a" if vowel and (not hi or ch in DV_V) else "") + (ML_V.get(ch) or DV_V.get(ch) or ch)); vowel = False
+    return "".join(out) + ("a" if vowel and not hi else "")
 def pkey(w):
     w = re.sub(r"[^a-z]", "", roman(w.lower()))
     for a, b in (("nr", "nt"), ("chh", "ch"), ("aa", "a"), ("ee", "i"), ("oo", "u"), ("ou", "u"), ("kh", "k"), ("gh", "g"), ("jh", "j"), ("th", "t"),
@@ -480,7 +634,7 @@ def pkey(w):
         w = w.replace(a, b)
     return re.sub(r"(.)\1+", r"\1", re.sub(r"(ch|sh|ng|nj)\1+", r"\1", w))    # "chechchi" and "chechi" are one name
 def skel(k): return k[:1] + re.sub(r"[aeiou]", "", k[1:])
-def words_of(x): return re.findall(r"[a-z]+|[ഀ-ൿ‌‍]+", mlfix(x.lower()))
+def words_of(x): return re.findall(f"[a-z]+|[ഀ-ൿ‌‍]+|[{DV}]+", mlfix(x.lower()))
 NOT_NAME = tuple(pkey(w) for w in ("ayak", "ayach", "kodu", "rupa", "rupe", "rupi", "send", "transf", "pais", "balan", "chey", "venam", "please"))
 def name_words(x):   # the words of a request that could be a name: no numbers, amounts or "send"
     out = []
@@ -488,6 +642,7 @@ def name_words(x):   # the words of a request that could be a name: no numbers, 
         k = pkey(w)
         if len(k) < 3 or w in STOP or w in EN or w in MN or w in MULT or w in YES or w in NO or k.startswith(NOT_NAME): continue
         if re.search(r"[ഀ-ൿ]", w) and (has(w, SEND) or ml_amount(w) is not None): continue
+        if w in HI_SKIP or (DV_RE.search(w) and has(w, SEND)): continue
         out.append(k)
     return out
 def match_mine(x, pool):
@@ -541,6 +696,7 @@ def ml_amount(x):
     for k, v in CHILLU.items(): x = x.replace(k, v)
     x = x.replace("‍", "").replace("‌", ""); big = small = 0
     for w in re.findall(r"[a-z]+|[ഀ-ൿ]+", x):
+        if w in HI_NUM or w in HI_MULT: continue          # Hindi, not Manglish: "pandrah" (15) is not a misheard "panthrandu"
         v = MN.get(w)
         if v is None and w[0] < "ഀ":
             if len(w) >= 6 and w[:5] in MN_STEM: return UNSURE
@@ -555,12 +711,32 @@ def ml_amount(x):
         else: big += v
     return big + small if big else None
 
+def hi_amount(x):
+    """Hindi and Hinglish number words added up ("ढाई हजार" = 2500, "teen sau pachaas" = 350); None if there are none.
+    Words that also mean something else ("bhej do", "ek baar", Priya Das) count only before sau, hazaar, lakh or rupaye."""
+    ws = re.findall(f"[a-z]+|[{DV}]+", x); cur = tot = add = 0; seen = False
+    for i, w in enumerate(ws):
+        nxt = ws[i + 1] if i + 1 < len(ws) else ""
+        if w in HI_HALF: add = HI_HALF[w]; continue
+        v = HI_FRAC.get(w) or HI_NUM.get(w)
+        if v is not None:
+            if (w in HI_AMBIG and nxt not in HI_MULT and nxt not in RUPEE) or (w in HI_FRAC and nxt not in HI_MULT): continue
+            cur += v + add; add = 0; seen = True
+        elif w in HI_MULT:
+            if HI_MULT[w] == 100: cur = (cur or 1) * 100
+            else: tot += (cur or 1) * HI_MULT[w]; cur = 0
+            seen = True
+    return int(round(tot + cur)) if seen else None
+
 def amount(x):
     """Rupees in what was said, or None when there is no amount or it is unclear (then Vaani asks instead of guessing)."""
-    x = re.sub(r"\b\d{10}\b", " ", x.lower()); m = re.search(r"(\d[\d,]*)(?:\s*(hundred|thousand|lakhs?|k)\b)?", x)
-    if m: return int(m.group(1).replace(",", "")) * MULT.get(m.group(2), 1)
+    x = re.sub(r"\b\d{10}\b", " ", mlfix(x.lower()))
+    m = re.search(f"(\\d[\\d,]*)(?:\\s*(hundred|thousand|lakhs?|k|sau|hazaa?r|hajaa?r|laakh|सौ|हजार|लाख)(?![a-z{DV}]))?", x)   # "500", "5 हजार"
+    if m: return int(m.group(1).replace(",", "")) * (MULT.get(m.group(2)) or HI_MULT.get(m.group(2)) or 1)
     ml = ml_amount(x)
     if ml is not None: return None if ml == UNSURE else ml
+    hi = hi_amount(x)
+    if hi is not None: return hi
     cur = tot = 0; seen = False
     for w in re.findall(r"[a-z]+", x):
         if w in EN: cur += EN[w]; seen = True
@@ -591,8 +767,8 @@ def match(x, pool=None, city=False):
     return out
 
 def desc(c, l):
-    where = (c["city"] or ("ഫോൺ കോൺടാക്റ്റ്" if l == "ml" else "phone contact"))
-    return f"{c['name']}, {where}, മൊബൈൽ {c['mobile'][-4:]}-ൽ അവസാനിക്കുന്നു" if l == "ml" else f"{c['name']}, {where}, mobile ending {c['mobile'][-4:]}"
+    where = c["city"] or ("phone contact", "ഫോൺ കോൺടാക്റ്റ്", "फ़ोन कॉन्टैक्ट")[LI[l]]
+    return ("{n}, {w}, mobile ending {d}", "{n}, {w}, മൊബൈൽ {d}-ൽ അവസാനിക്കുന്നു", "{n}, {w}, मोबाइल नंबर {d} पर खत्म")[LI[l]].format(n=c["name"], w=where, d=c["mobile"][-4:])
 def nf(P): return "notfound_mine" if MINE.get(P["mobile"]) else "notfound"
 
 # ---------- UPI: who a number belongs to, and the rail that moves the money (upi.py) ----------
@@ -766,27 +942,27 @@ def result_say(P, r, l):
         with closing(db()) as c: n = paid_name(dict(c.execute("select name, mobile, owner, 0 as mine from contacts where id=?", (p["contact_id"],)).fetchone()))
         return t("success_ref" if r.get("rrn") else "success", l, a=f"{p['amount']:,}", n=n, b=f"{my_balance(P)['balance']:,}", r=(r.get("rrn") or "")[-4:])
     if k == "declined":
-        why = WHY.get(r.get("code"), (r.get("why") or "no reason was given", "ബാങ്ക് കാരണം പറഞ്ഞില്ല"))
-        return t2("declined", l, lambda L: {"why": why[1 if L == "ml" else 0]})
+        why = WHY.get(r.get("code"), (r.get("why") or "no reason was given", "ബാങ്ക് കാരണം പറഞ്ഞില്ല", "बैंक ने कोई कारण नहीं बताया"))
+        return t2("declined", l, lambda L: {"why": why[LI[L]]})
     if k == "notupi": return t("failed", l, r=t(k, l))
     if k in ("processing", "upi_down"): return t(k, l)
     if k == "badpin": return t("badpin", l, k=r["left"])
     if k in ("over", "daylim"): return t("failed", l, r=t(k, l, lim=PER_TXN if k == "over" else PER_DAY))
     if k in ("nobal", "notfound", "badamt", "noacct"): return t("failed", l, r=t(k, l))
     if k in ("locked", "expired", "cancelled", "missing"): return t(k, l)
-    return t2("failed", l, lambda L: {"r": "a system error. Nothing was sent." if L == "en" else "സിസ്റ്റം പിശക്. പണം അയച്ചില്ല."})
+    return t2("failed", l, lambda L: {"r": ("a system error. Nothing was sent.", "സിസ്റ്റം പിശക്. പണം അയച്ചില്ല.", "सिस्टम में गड़बड़ी। पैसे नहीं भेजे गए।")[LI[L]]})
 def history(P, l, n=3, status_only=False):
     with closing(db()) as c:
         rows = c.execute("""select p.amount, p.status, ct.name from pending_transfers p join contacts ct on ct.id=p.contact_id
             where p.profile_id=? and (p.status!='pending' or p.expires_at>?) order by p.created desc limit ?""", (P["id"], now(), n)).fetchall()
     if not rows: return t("nostatus" if False else "nohist", l)
-    word = {"success": ("successful", "വിജയിച്ചു"), "cancelled": ("cancelled", "റദ്ദാക്കി"), "failed": ("failed", "പരാജയപ്പെട്ടു"),
-            "expired": ("expired", "കാലഹരണപ്പെട്ടു"), "pending": ("waiting for PIN", "പിൻ കാത്തിരിക്കുന്നു"),
-            "processing": ("waiting for the bank", "ബാങ്കിന്റെ മറുപടി കാത്തിരിക്കുന്നു")}
-    w = lambda s, L: word[s][1 if L == "ml" else 0]
+    word = {"success": ("successful", "വിജയിച്ചു", "सफल"), "cancelled": ("cancelled", "റദ്ദാക്കി", "रद्द"), "failed": ("failed", "പരാജയപ്പെട്ടു", "असफल"),
+            "expired": ("expired", "കാലഹരണപ്പെട്ടു", "समय खत्म"), "pending": ("waiting for PIN", "പിൻ കാത്തിരിക്കുന്നു", "पिन का इंतज़ार"),
+            "processing": ("waiting for the bank", "ബാങ്കിന്റെ മറുപടി കാത്തിരിക്കുന്നു", "बैंक के जवाब का इंतज़ार")}
+    w = lambda s, L: word[s][LI[L]]
+    one = {"ml": "{n}-ന് {a} രൂപ, {s}", "hi": "{n} को {a} रुपये, {s}"}
     if status_only: r = rows[0]; return t2("status", l, lambda L: {"a": r["amount"], "n": r["name"], "s": w(r["status"], L)})
-    return t2("hist", l, lambda L: {"i": "; ".join((f"{r['name']}-ന് {r['amount']} രൂപ, {w(r['status'], L)}" if L == "ml" else
-                                                   f"{r['amount']} rupees to {r['name']}, {w(r['status'], L)}") for r in rows)})
+    return t2("hist", l, lambda L: {"i": "; ".join(one.get(L, "{a} rupees to {n}, {s}").format(n=r["name"], a=r["amount"], s=w(r["status"], L)) for r in rows)})
 
 # ---------- the conversation ----------
 def new_sess(P): return dict(state="IDLE", lang=P["lang"], fails=0, menu=False, pool=[], cands=[], contact=None, amt=None, pend=None, last="")
@@ -832,6 +1008,8 @@ def make_pending(s, P, c, amt):
     s.update(state="PIN", contact=c, amt=amt, pend=pend["id"], pool=[], cands=[])
     return t("confirm_bio" if has_passkey(P["mobile"]) else "confirm_pay", s["lang"], a=f"{amt:,}", acct=pend["acct"], n=paid_name(c))
 
+LANG_SAID = {"ml": r"malayalam|manglish|മലയാളം|मलयालम", "hi": r"hindi|hinglish|हिंदी|हिन्दी|हिंग्लिश|ഹിന്ദി",
+             "en": r"\benglish|ഇംഗ്ലീഷ്|इंग्लिश|अंग्रेजी|angrezi|angreji"}
 def step(s, P, text, conf):
     l = s["lang"] = P["lang"]; text = join_numbers(mlfix((text or "").strip()))
     yesno_word = s["state"] in ("VERIFY", "HELP_CONFIRM") and set(toks(text.lower())) & (YES | NO)
@@ -840,14 +1018,16 @@ def step(s, P, text, conf):
         if s["fails"] >= 2: s["menu"] = True; return t("numbers", l)
         return t("noheard", l)
     s["fails"] = 0; low = text.lower(); w = set(toks(low))
-    sw = re.search(r"malayalam|മലയാളം", low), re.search(r"english|ഇംഗ്ലീഷ്", low)
-    if (sw[0] or sw[1]) and has(low, LANGW):                       # explicit: "change language to Malayalam"
-        P["lang"] = s["lang"] = "ml" if sw[0] else "en"
-        if P["speak"] != "mixed": P["speak"] = P["lang"]        # one language: Vaani now also listens in it
+    said = {k: max((m.start() for m in re.finditer(p, low)), default=-1) for k, p in LANG_SAID.items()}
+    new = max(said, key=said.get) if max(said.values()) >= 0 else None   # the language named last: "from English to Hindi"
+    if new and has(low, LANGW):                                    # explicit: "change language to Malayalam", "Hindi mein baat karo"
+        old, P["lang"] = P["lang"], new; s["lang"] = new         # Hinglish, Manglish: mixed speech; one language: Vaani also listens in it
+        mix = re.search(r"hinglish|manglish|हिंग्लिश", low) or (P["speak"] == "mixed" and (new != "en" or old == "ml"))
+        P["speak"] = "mixed" if mix else new     # a Hinglish speaker asking for English replies is then heard in English, not Malayalam
         with closing(db()) as c: c.execute("update profiles set lang=?, speak=? where id=?", (P["lang"], P["speak"], P["id"]))
-        return t("lang_ml" if sw[0] else "lang_en", P["lang"])
-    if (sw[0] or sw[1]) and len(w) <= 3:                           # just a language name: keep the language chosen at sign-up
-        return t2("lang_keep", l, lambda L: {"ln": "മലയാളം" if L == "ml" else "English"})
+        return t("lang_" + new, P["lang"])
+    if new and len(w) <= 3:                                        # just a language name: keep the language chosen at sign-up
+        return t2("lang_keep", l, lambda L: {"ln": LANG_NAME[l][LI[L]]})
     if has(low, SCAM): reset_flow(s); return t("scam", l)
     if has(low, CANCEL): reset_flow(s); return t("cancelled", l)
     if has(low, REPEAT) and s["last"]: return s["last"]
@@ -861,7 +1041,7 @@ def step(s, P, text, conf):
         if sends(low):                                            # "send 100 to Priya" while confirming Ashok: start again
             found = find(P, text)
             if found and s["contact"]["id"] not in {c["id"] for c in found}: reset_flow(s); return resolve(s, P, found, amount(low))
-        yes, no = bool(w & YES) or sends(low), bool(w & NO)
+        yes, no = yes_no(w); yes = yes or (sends(low) and not no)       # "don't send" / "mat bhejo" is a no
         if yes and no: return t("yesno", l)                       # "it's not him", or Vaani's own voice picked up: ask again
         if yes:
             a = s["amt"] or (amount(low) if re.search(r"\d", low) else None)   # "yes, 500"
@@ -881,8 +1061,9 @@ def step(s, P, text, conf):
         if not f: return t("narrow", l, k=len(s["pool"])) if st == "NARROW" else t2("pick", l, lambda L: {"o": "; ".join(f"{i+1}: {desc(c, L)}" for i, c in enumerate(s["cands"]))})
         return resolve(s, P, f, s["amt"])
     if st == "HELP_CONFIRM":
-        if w & YES and not w & NO: s["state"] = "IDLE"; return t("emerg_call", l, n=P["emerg_name"])
-        if w & NO and not w & YES: reset_flow(s); return t("cancelled", l)
+        yes, no = yes_no(w)
+        if yes and not no: s["state"] = "IDLE"; return t("emerg_call", l, n=P["emerg_name"])
+        if no and not yes: reset_flow(s); return t("cancelled", l)
         return t("yesno", l)
     if st in ("IDLE", "ASK_PAYEE") and has(low, BYE) and len(w) <= 5:   # "thank you", "bye": the page goes back to waiting for "Hey Vaani"
         reset_flow(s); s["bye"] = True; return t("bye", l)
@@ -903,7 +1084,7 @@ def step(s, P, text, conf):
         found = find(P, text)
         if not found and mobile_in(text): return payee_step(s, P, text, amount(low))
         if not found:
-            if re.search(r"\bto\b|kku|ക്ക്|inu|ന്", low) or qtok(text) or name_words(text): return t(nf(P), l)
+            if re.search(r"\bto\b|kku|ക്ക്|inu|ന്|\bko\b|को", low) or qtok(text) or name_words(text): return t(nf(P), l)
             s.update(state="ASK_PAYEE", amt=amount(low)); return t("askpayee", l)
         return resolve(s, P, found, amount(low), num=bool(mobile_in(text)))
     if has(low, BAL): b = my_balance(P); s["show"] = "balance"; return t("bal", l, acct=b["label"], a=f"{b['balance']:,}")
@@ -1015,10 +1196,10 @@ def register(b: Reg, x_token: str = Header(None)):
     mob, p = who(x_token, need_profile=False)
     if p: raise HTTPException(409, "Already registered. Please log in.")
     if not re.fullmatch(r"\d{4}", b.pin): raise HTTPException(400, "PIN must be 4 digits.")
-    if b.lang not in ("en", "ml") or b.speak not in ("en", "ml", "mixed") or not b.name.strip(): raise HTTPException(400, "Name and languages are required.")
+    if b.lang not in LANGS or b.speak not in LANGS + ("mixed",) or not b.name.strip(): raise HTTPException(400, "Name and languages are required.")
     if b.primary_account not in [a["id"] for a in accts(mob)]: raise HTTPException(400, "Choose one of your demo accounts.")
     rate = min(1.6, max(0.6, b.rate)); salt, pid = os.urandom(16), uuid.uuid4().hex
-    lang = b.speak if b.speak in ("en", "ml") else b.lang     # Vaani replies in the language you speak
+    lang = b.speak if b.speak in LANGS else b.lang     # Vaani replies in the language you speak; mixed (Manglish, Hinglish): in lang
     with closing(db()) as c:
         c.execute("insert into profiles(id,mobile,name,lang,pin_salt,pin_hash,primary_account,emerg_name,emerg_mobile,created,speak,rate) values(?,?,?,?,?,?,?,?,?,?,?,?)",
                   (pid, mob, b.name.strip(), lang, salt, hpin(b.pin, salt), b.primary_account, (b.emerg_name or "").strip() or None, (b.emerg_mobile or "").strip() or None, now(), b.speak, rate))
@@ -1028,8 +1209,8 @@ def register(b: Reg, x_token: str = Header(None)):
 def settings(b: Settings, x_token: str = Header(None)):
     _, P = who(x_token)
     lang, speak, rate = b.lang or P["lang"], b.speak or P["speak"], P["rate"] if b.rate is None else min(1.6, max(0.6, b.rate))
-    if lang not in ("en", "ml") or speak not in ("en", "ml", "mixed"): raise HTTPException(400, "Unknown language choice.")
-    if speak in ("en", "ml"): lang = speak                    # Vaani replies in the language you speak
+    if lang not in LANGS or speak not in LANGS + ("mixed",): raise HTTPException(400, "Unknown language choice.")
+    if speak in LANGS: lang = speak                           # Vaani replies in the language you speak
     with closing(db()) as c: c.execute("update profiles set lang=?, speak=?, rate=? where id=?", (lang, speak, rate, P["id"])); audit(c, P["id"], "settings", f"{lang} {speak} {rate}")
     return {"lang": lang, "speak": speak, "rate": rate, "carry": export_state(P["mobile"])}
 @app.get("/api/me")
@@ -1186,7 +1367,8 @@ async def openai_call(path, **kw):
     import httpx
     async with httpx.AsyncClient(timeout=30) as cl:
         return await cl.post(OPENAI_URL + path, headers={"Authorization": "Bearer " + os.environ.get("OPENAI_API_KEY", "").strip()}, **kw)
-def stt_prompt():   # nudges Whisper toward the words Vaani expects: banking words, names, Manglish
+def stt_prompt(lang="auto"):   # nudges Whisper toward the words Vaani expects: banking words, names, Manglish or Hinglish
+    if lang == "hi": return "वाणी बैंकिंग। मेरा बैलेंस कितना है? प्रिया को 500 रुपये भेजो। पिछले लेन-देन। हां, नहीं, कैंसल। " + ", ".join(FIRST[:24]) + "."
     return ("Vaani banking. Balance, send rupees, recent transactions. Priya-kku 500 rupees ayakkanam. Ente balance ethra aanu? Yes, no, cancel. "
             + ", ".join(FIRST[:24]) + ".")
 @app.get("/api/engines")
@@ -1202,8 +1384,8 @@ async def stt(request: Request, lang: str = "auto", x_token: str = Header(None))
     if len(audio) > 8_000_000: raise HTTPException(413, "That recording is too long.")
     ctype = request.headers.get("content-type", "audio/webm").split(";")[0]
     ext = {"audio/webm": "webm", "audio/mp4": "mp4", "audio/ogg": "ogg", "audio/wav": "wav", "audio/mpeg": "mp3"}.get(ctype, "webm")
-    data = {"model": os.environ.get("VAANI_STT_MODEL", "whisper-1"), "response_format": "json", "temperature": "0", "prompt": stt_prompt()}
-    if lang in ("ml", "en"): data["language"] = lang                  # "mixed" speakers: let Whisper detect the language
+    data = {"model": os.environ.get("VAANI_STT_MODEL", "whisper-1"), "response_format": "json", "temperature": "0", "prompt": stt_prompt(lang)}
+    if lang in LANGS: data["language"] = lang      # Hinglish is sent as "hi" (else Whisper may write Hindi in Urdu script); Manglish: detected
     try: r = await openai_call("/audio/transcriptions", data=data, files={"file": ("speech." + ext, audio, ctype)})
     except Exception: return JSONResponse({"detail": "Speech service unreachable", "fallback": "browser"}, status_code=502)
     if r.status_code != 200: return JSONResponse({"detail": f"Speech service error ({r.status_code})", "fallback": "browser"}, status_code=502)
@@ -1224,6 +1406,8 @@ async def tts(b: Say, x_token: str = Header(None)):
 def reset():
     if os.environ.get("VAANI_ALLOW_RESET") != "1": raise HTTPException(403, "Reset is turned off. Set VAANI_ALLOW_RESET=1 to allow it.")
     init(reset=True); S.clear(); return {"ok": True}
+import mimetypes   # the voice check's runtime: module scripts and WebAssembly need their proper types
+mimetypes.add_type("text/javascript", ".mjs"); mimetypes.add_type("application/wasm", ".wasm")
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")   # also makes hosts like Vercel bundle the folder
 @app.get("/")
 def index(): return FileResponse(BASE / "static" / "index.html")

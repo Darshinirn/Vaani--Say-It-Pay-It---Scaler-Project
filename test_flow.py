@@ -551,6 +551,18 @@ def test_a_typed_number_shows_its_real_upi_id_while_the_money_stays_test_money(m
     bal = me(h)["balance"]; r = pay(h, say(h, "yes")["pending"]["id"], "2468")
     assert r["ok"] and r["receipt"]["to_vpa"] == "meera.k@okaxis" and me(h)["balance"] == bal - 250, r
 
+def test_vaani_installs_as_a_phone_app():
+    import struct
+    r = c.get("/manifest.webmanifest"); assert r.status_code == 200 and r.headers["content-type"].startswith("application/manifest+json")
+    m = r.json(); assert (m["display"], m["start_url"], m["scope"], m["short_name"]) == ("standalone", "/", "/", "Vaani"), m
+    assert any(i.get("purpose") == "maskable" for i in m["icons"]) and {"192x192", "512x512"} <= {i["sizes"] for i in m["icons"]}
+    for i in m["icons"] + m["screenshots"]:
+        f = c.get(i["src"]); assert f.status_code == 200 and f.headers["content-type"] == i["type"], i["src"]
+        if i["type"] == "image/png": assert "%dx%d" % struct.unpack(">II", f.content[16:24]) == i["sizes"], i["src"]   # the size it claims
+    sw = c.get("/sw.js"); assert sw.status_code == 200 and "javascript" in sw.headers["content-type"] and sw.headers["cache-control"] == "no-cache"
+    assert 'startsWith("/api/")) return' in sw.text                              # money, sign-in and voice never come from the cache
+    page = c.get("/").text; assert '<link rel="manifest" href="/manifest.webmanifest">' in page and 'register("/sw.js")' in page
+
 def test_older_databases_get_upi_reference_numbers():
     path = os.path.join(tempfile.mkdtemp(), "old2.db"); d = sqlite3.connect(path)
     d.executescript("create table transfers(id text primary key, pending_id text, from_account text, to_account text, amount integer, status text, created real);")

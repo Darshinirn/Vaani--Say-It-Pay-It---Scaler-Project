@@ -22,7 +22,7 @@ Live demo: https://vaani-say-it-pay-it.vercel.app
 | Server | Python 3.11+ | FastAPI, Pydantic, SQLite (standard library), httpx (Cashfree, OpenAI), cryptography (fingerprint signatures) |
 | Page | JavaScript, HTML, CSS | One file, `static/index.html`: no framework, no build step. Web Speech API (listening and speaking), Web Audio and AudioWorklet (recording), WebAuthn (fingerprint or face), Contact Picker API (phone contacts) |
 | Voice check | JavaScript, plus an ONNX model | `static/voice/voiceid.js`, ONNX Runtime Web 1.31 (WebAssembly), WeSpeaker ResNet34 speaker model |
-| Tests | Python | pytest with FastAPI's TestClient: 127 tests in `test_flow.py` |
+| Tests | Python | pytest with FastAPI's TestClient: 128 tests in `test_flow.py` |
 
 **Spoken languages.** A user has two settings:
 - `lang`: the language Vaani replies in. One of `en`, `ml` (Malayalam) or `hi` (Hindi).
@@ -39,7 +39,7 @@ the speaker model and its runtime are files in `static/voice/`.
 ```bash
 pip install -r requirements-dev.txt
 python -m uvicorn app:app --port 8000        # http://localhost:8000
-python -m pytest -q                          # 127 tests, about 30 s
+python -m pytest -q                          # 128 tests, about 30 s
 docker compose up                            # or one container, port 8000
 vercel deploy --prod                         # Vercel: set VAANI_SECRET first (below)
 ```
@@ -56,6 +56,7 @@ Environment variables are listed in `.env.example` and in the README. The ones t
 | `upi.py` | `PayerBank` and `UPIRail` interfaces, plus `SandboxUPI`, `CashfreeUPI` and `NPCIUPI` |
 | `otp.py` | `OtpSender` interface, plus `DemoOtp` and `SmsOtp` |
 | `static/index.html` | The whole page: sign-up, home, listening and speaking, "Hey Vaani", settings, the voice check's interface |
+| `static/manifest.webmanifest`, `static/sw.js`, `static/icons/` | Installing Vaani as a phone app (below) |
 | `static/voice/` | On-device voice check: `voiceid.js`, the model (`wespeaker-resnet34-LM.onnx`), ONNX Runtime Web, `NOTICE.txt` with licences |
 | `test_flow.py` | Tests |
 
@@ -155,6 +156,26 @@ Each sign-up page asks its question aloud and listens (`hearStep`, `askHear`); t
 8. People you pay: pick them from the phone (Android Chrome's contact picker), say a name and number, or type them. A typed
    number shows its name and UPI ID on UPI before it is saved.
 9. Fingerprint or face, offered only where the device supports it.
+
+## Installing as a phone app
+
+Vaani is a web app that phones can install (a progressive web app). Chrome on Android turns it into a real Android app
+(a WebAPK) with its own icon in the app drawer, opening full screen. Three pieces make that work:
+
+- `static/manifest.webmanifest`, served at `/manifest.webmanifest`: the name, icons (including a maskable one for
+  Android's round icons), colours, `display: standalone` and two screenshots for Chrome's install sheet.
+- `static/sw.js`, served at `/sw.js` with `Cache-Control: no-cache` so the root scope covers the whole site. Pages are
+  network first, so each deploy shows at once; the last copy of the page and the icons are kept for starting offline.
+  `/api/...` (money, sign-in, voice) is never cached.
+- The page keeps Chrome's `beforeinstallprompt` and shows **Install Vaani on this phone** under Begin only when Chrome
+  offers it, and never inside the installed app.
+
+Everything else is unchanged inside the app: Chrome's speech recognition, voices, passkeys and the contact picker all
+work, because the installed app runs in Chrome. The icons are the logo mark; to change them, replace the PNGs in
+`static/icons/` at the same sizes.
+
+**A Play Store app** would wrap the same site in a Trusted Web Activity (Bubblewrap or PWABuilder build the APK and need
+`/.well-known/assetlinks.json` on the site). A bank's native app is needed for NPCI's PIN screen in any case (below).
 
 ## Payments
 

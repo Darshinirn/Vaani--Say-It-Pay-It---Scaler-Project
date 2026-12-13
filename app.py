@@ -1508,3 +1508,8 @@ mimetypes.add_type("text/javascript", ".mjs"); mimetypes.add_type("application/w
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")   # also makes hosts like Vercel bundle the folder
 @app.get("/")
 def index(): return FileResponse(BASE / "static" / "index.html")
+# Installing Vaani as a phone app: the manifest, and a service worker served from the root so it covers the whole site
+@app.get("/manifest.webmanifest")
+def manifest(): return FileResponse(BASE / "static" / "manifest.webmanifest", media_type="application/manifest+json")
+@app.get("/sw.js")
+def service_worker(): return FileResponse(BASE / "static" / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})

@@ -44,6 +44,17 @@ With a key it says "Voice recognition: Whisper".
 `cloudflared tunnel --url http://localhost:8000` and open the printed `https://….trycloudflare.com` link on the phone.
 (Install: `winget install --id Cloudflare.cloudflared` on Windows, `brew install cloudflared` on macOS.)
 
+### Install it as an app on the phone
+
+Vaani installs like an app, with its own icon, opening full screen without the browser's address bar:
+
+- **Android, Chrome:** open the live demo link, then tap **Install Vaani on this phone** under Begin (or Chrome's menu,
+  **Add to Home screen**, then **Install**). Chrome builds a real Android app for it, which appears in the app drawer.
+- **iPhone, Safari:** tap Share, then **Add to Home Screen**. (Safari's speech recognition is limited, so Android is better.)
+
+The installed app is the same Vaani as the website and updates itself with each deploy. Payments, sign-in and voice
+always go to the server; only the page and its icons are kept on the phone, so it can open without a network.
+
 ### Which browser
 | Device and browser | Talking to Vaani | Vaani speaking Malayalam or Hindi |
 |---|---|---|
@@ -261,7 +272,7 @@ Model names can change over time: change the variables, not the code.
 
 ## Tests
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q      # 127 tests
+pip install -r requirements-dev.txt && python -m pytest -q      # 128 tests
 ```
 They cover the 14 acceptance scenarios (sign-up, login, balance from the database, contact search, the Rs 412 transfer, both balances,
 history, insufficient balance, wrong PIN and lockout, ambiguous recipient, cancellation, no double debit, manual fallback),

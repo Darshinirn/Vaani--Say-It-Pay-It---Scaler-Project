@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#F6F5F2">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="48x48" href="/static/icons/favicon-48.png">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Vaani">
 <title>Vaani: pay over UPI by speaking (test money)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Noto+Sans+Malayalam:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600&display=swap" rel="stylesheet">
@@ -385,7 +391,8 @@ const IC={alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h1
  clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',chev:'<path d="m6 9 6 6 6-6"/>',back:'<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
  badge:'<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/>',
  search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
- wave:'<path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/>'};
+ dl:'<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+wave:'<path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/>'};
 const ic=(n,s=20)=>`<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
 /* Vaani says "reference ends in 0214", "account ending 5744", "number ending 4321": those digits are the bold ones on screen. */
 const fmtRef=s=>{const g=String(s).replace(/(\d{4})(?=\d)/g,"$1 ");return esc(g.slice(0,-4))+"<b>"+esc(g.slice(-4))+"</b>"};
@@ -634,10 +641,19 @@ function shell(n,title,body,back){view(`${topbar()}
  <div class="card"><p class="meta" id="stepno">Step ${n} of ${STEPS}</p><div class="steps" aria-hidden="true"><i style="width:${n/STEPS*100}%"></i></div><h2>${title}</h2>${body}
  <p class="heard" id="heard" aria-live="polite"></p>
  <button class="btn alt full" id="again">${ic("vol")}Hear this again</button>${back?`<button class="btn alt full" id="back">${ic("back")}Back</button>`:""}</div>`)}
+/* Install as a phone app. Chrome offers it once the page qualifies (manifest, icons, service worker); the button shows only then. */
+let INSTALL=null;
+const installed=()=>matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+function installBtn(){const w=$("#installw");if(!w)return;
+ w.innerHTML=INSTALL&&!installed()?`<button class="btn alt full" id="install">${ic("dl")}Install Vaani on this phone</button>`:"";
+ const b=$("#install");if(b)b.onclick=async()=>{const p=INSTALL;if(!p)return;INSTALL=null;p.prompt();try{await p.userChoice}catch(e){}installBtn()}}
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();INSTALL=e;installBtn()});
+addEventListener("appinstalled",()=>{INSTALL=null;installBtn()});
+if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
 function welcome(){view(`${topbar()}
  <div class="hero"><div><h2 class="display">Pay anyone over UPI, just by speaking</h2>
   <p class="lede">Check your balance and send money in Malayalam, Hindi, English, Manglish or Hinglish. Before any money moves, Vaani reads out the name registered at the bank. Made for older, rural and low-vision people.</p>
-  <button class="btn full" id="begin">Begin</button>
+  <button class="btn full" id="begin">Begin</button><div id="installw"></div>
   <p class="note">Tap Begin once. After that, everything can be done by voice. Everything here is a simulation: no real bank, no real SMS, no real money.</p></div>
   <figure class="demo" aria-label="Example: paying a mobile number by voice">
    <p class="bub you"><span class="meta">You say</span>Send 300 rupees to 98476 54321</p>
@@ -646,6 +662,7 @@ function welcome(){view(`${topbar()}
     <div class="rc-amt num">₹ 300</div>
     <dl class="rc-rows"><div><dt>To</dt><dd>Priya Nair<span class="mono">${fmtVpa("9847654321@vaani")}</span></dd></div><div><dt>UPI ref</dt><dd class="mono">${fmtRef("631043280214")}</dd></div></dl></div>
   </figure></div>`,true);
+ installBtn();
  $("#begin").onclick=async()=>{$("#begin").disabled=true;await boot();if(await resume())return home(true);await speak(tx("welcome"),"en");mobile()}}
 async function boot(){try{ENG=await (await fetch("/api/engines")).json()}catch(e){}}
 /* A returning user on this device skips sign-up: the login is remembered for a day (test money only). */

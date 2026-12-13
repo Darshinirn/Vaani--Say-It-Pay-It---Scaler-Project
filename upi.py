@@ -19,6 +19,9 @@ Implementations in this file (choose with VAANI_UPI_RAIL):
     npci       NPCIUPI       where a sponsor-bank (PSP) integration with NPCI goes: one class that is both the rail and
                              the payer's bank. Every method names its NPCI API and raises NotImplementedError until then.
 
+Real names with test money (VAANI_UPI_LOOKUP=cashfree, on the sandbox rail): LookupSandbox asks a real provider whose
+number it is (the payee's actual UPI ID and bank-registered name), while every payment stays test money in Vaani.
+
 Two class attributes tell the engine what the rail does itself:
     money_in_vaani   True: the test money lives in Vaani's database, so Vaani's ledger moves it and Vaani's test bank
                      answers accounts() and balance(). False: the bank holds the money; Vaani keeps only its own record.
@@ -269,7 +272,8 @@ class CashfreeUPI(UPIRail):
         code, b = self._call("POST", "/validatePayout", json={"transfer_id": tid, field: h})
         if code == 422: raise UPIError("UPI validation is not turned on for this Cashfree account yet")
         if code != 200 or b.get("account_status") != "VALID": return None
-        return Payee(handle, str(b.get("vpa") or (h if field == "vpa" else "")), str(b.get("name_at_bank") or "").strip())
+        bank = str((b.get("ifsc_details") or {}).get("bank") or "").strip()     # only when "advanced details" are on
+        return Payee(handle, str(b.get("vpa") or (h if field == "vpa" else "")), str(b.get("name_at_bank") or "").strip(), bank)
 
     def pay(self, order):
         p = order.payee
@@ -289,18 +293,62 @@ class CashfreeUPI(UPIRail):
         return self._result(b)
 
 
+class LookupSandbox(SandboxUPI):
+    """Real names, test money. A number or UPI ID outside Vaani's demo is looked up on real UPI through a provider
+    (today Cashfree's validatePayout, which answers with the payee's actual UPI ID and bank-registered name), while every
+    payment stays test money in Vaani's ledger: nothing is ever sent to the real UPI ID.
+
+    The demo directory's fictional people, the test payees and <mobile>@vaani IDs stay in the sandbox, so the demo
+    never looks up a stranger for a made-up name. If the provider cannot answer, the sandbox does, and its bank name
+    (Vaani Sandbox Bank) shows that the answer is not real.
+
+    Choose it with VAANI_UPI_LOOKUP=cashfree plus the Cashfree keys. Real people's UPI IDs need Cashfree production
+    keys (a KYC'd business account, whitelisted server IPs, usually a fee per lookup): CASHFREE_BASE_URL=
+    https://api.cashfree.com/payout. Sandbox keys only know Cashfree's test payees (success@upi, 9999999999).
+    """
+
+    def __init__(self, lookup: UPIRail, registry: Callable[[str], Optional[str]] = lambda mobile: None):
+        super().__init__(registry)
+        self.lookup = lookup
+        self.label = f"Vaani UPI sandbox, payee names from {lookup.label}"
+
+    def _ours(self, handle: str) -> bool:     # Vaani's own test payees: answered by the sandbox, never looked up
+        h, m = (handle or "").strip().lower(), self._mobile(handle)
+        return h.endswith("@" + self.HANDLE) or bool(m and (m in self.TEST or self.registry(m)))
+
+    def resolve(self, handle):
+        if self._ours(handle): return super().resolve(handle)
+        try:
+            return self.lookup.resolve(handle)
+        except UPIError as e:
+            print(f"[vaani] real UPI lookup failed ({e}); the sandbox answered instead")
+            return super().resolve(handle)
+
+    def pay(self, order):
+        if self._mobile(order.payee.vpa): return super().pay(order)                  # a Vaani test UPI ID
+        if is_vpa(order.payee.vpa): return PayResult(SUCCESS, rrn_for(order.txn_id), "00")   # test money: nothing leaves Vaani
+        return PayResult(FAILED, code="ZH", reason="invalid UPI ID")
+
+    def describe(self): return {**super().describe(), "lookup": self.lookup.key}
+
+
 RAILS = {SandboxUPI.key: SandboxUPI, NPCIUPI.key: NPCIUPI, CashfreeUPI.key: CashfreeUPI}
 
 
 def make_rail(registry: Callable[[str], Optional[str]] = lambda m: None, env=os.environ) -> UPIRail:
     """The rail named by VAANI_UPI_RAIL (default: the sandbox). A rail that cannot start falls back to the sandbox,
-    and says so in its label, so a missing key never takes the app down."""
+    and says so in its label, so a missing key never takes the app down. On the sandbox, VAANI_UPI_LOOKUP=cashfree
+    looks payees up on real UPI (LookupSandbox) while the money stays test money."""
     key = (env.get("VAANI_UPI_RAIL") or "sandbox").strip().lower()
     try:
         if key == "cashfree": return CashfreeUPI.from_env(env)
         if key in RAILS and key != "sandbox": return RAILS[key]()
     except Exception as e:                                   # noqa: BLE001 - any start-up problem means: use the sandbox
         print(f"[vaani] UPI rail '{key}' could not start ({e}); using the sandbox")
+    if (env.get("VAANI_UPI_LOOKUP") or "").strip().lower() == "cashfree":   # real names and UPI IDs, test money
+        try: return LookupSandbox(CashfreeUPI.from_env(env), registry)
+        except Exception as e:                               # noqa: BLE001
+            print(f"[vaani] real UPI lookup could not start ({e}); names come from the sandbox")
     return SandboxUPI(registry)
 
 

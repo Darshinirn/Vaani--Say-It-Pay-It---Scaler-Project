@@ -22,7 +22,7 @@ Live demo: https://vaani-say-it-pay-it.vercel.app
 | Server | Python 3.11+ | FastAPI, Pydantic, SQLite (standard library), httpx (Cashfree, OpenAI), cryptography (fingerprint signatures) |
 | Page | JavaScript, HTML, CSS | One file, `static/index.html`: no framework, no build step. Web Speech API (listening and speaking), Web Audio and AudioWorklet (recording), WebAuthn (fingerprint or face), Contact Picker API (phone contacts) |
 | Voice check | JavaScript, plus an ONNX model | `static/voice/voiceid.js`, ONNX Runtime Web 1.31 (WebAssembly), WeSpeaker ResNet34 speaker model |
-| Tests | Python | pytest with FastAPI's TestClient: 126 tests in `test_flow.py` |
+| Tests | Python | pytest with FastAPI's TestClient: 127 tests in `test_flow.py` |
 
 **Spoken languages.** A user has two settings:
 - `lang`: the language Vaani replies in. One of `en`, `ml` (Malayalam) or `hi` (Hindi).
@@ -39,13 +39,14 @@ the speaker model and its runtime are files in `static/voice/`.
 ```bash
 pip install -r requirements-dev.txt
 python -m uvicorn app:app --port 8000        # http://localhost:8000
-python -m pytest -q                          # 126 tests, about 30 s
+python -m pytest -q                          # 127 tests, about 30 s
 docker compose up                            # or one container, port 8000
 vercel deploy --prod                         # Vercel: set VAANI_SECRET first (below)
 ```
 
 Environment variables are listed in `.env.example` and in the README. The ones that choose a provider:
-`VAANI_UPI_RAIL` (`sandbox`, `cashfree`, `npci`), `VAANI_OTP` (`demo`, `sms`) and `OPENAI_API_KEY` (Whisper).
+`VAANI_UPI_RAIL` (`sandbox`, `cashfree`, `npci`), `VAANI_UPI_LOOKUP` (`cashfree`: real UPI IDs with test money),
+`VAANI_OTP` (`demo`, `sms`) and `OPENAI_API_KEY` (Whisper).
 
 ## Code map
 
@@ -217,6 +218,33 @@ What a real bank needs **outside** these interfaces:
 **Cashfree** (`VAANI_UPI_RAIL=cashfree`) is a payouts API: it pays out from a business account, which makes it right for
 testing name lookups and payouts, but it is not a user's own bank. It was written from Cashfree's documentation and tested
 against a mocked Cashfree. It has not yet run against the live sandbox.
+
+### Real UPI IDs with test money
+
+When someone types or says a number, the sandbox shows a made-up UPI ID (`9847654321@vaani`) and, for numbers outside
+the demo, no name. To show the number's **actual** UPI ID and the name registered at the bank while every payment stays
+test money, set `VAANI_UPI_LOOKUP=cashfree` with the Cashfree keys. `upi.LookupSandbox` then:
+
+- looks up any number or UPI ID outside the demo with Cashfree's `validatePayout` (`phone` or `vpa` in, `vpa`,
+  `name_at_bank` and, with Cashfree's advanced details turned on, `ifsc_details.bank` out);
+- keeps the demo directory's fictional people, the test payees and `@vaani` IDs in the sandbox, so a made-up name is
+  never looked up on real UPI;
+- pays every payee with test money in Vaani's ledger. Nothing is ever sent to the real UPI ID;
+- falls back to the sandbox if Cashfree cannot answer. The card then says "Vaani Sandbox Bank", so a sandbox answer is
+  never mistaken for a real one.
+
+The page needs no change: the UPI ID, name and bank come through the same fields.
+
+What it takes to see real people's UPI IDs:
+
+- **Cashfree production keys** (`CASHFREE_BASE_URL=https://api.cashfree.com/payout`). Cashfree's sandbox only knows its
+  own test payees (`success@upi`, `9999999999`), never real numbers. Production needs a KYC-verified business account,
+  UPI validation turned on by Cashfree (their Support Form), and the server's IP addresses whitelisted. Lookups are
+  usually charged per call; check your Cashfree plan.
+- **Consent and purpose.** A lookup reveals the name a person registered with their bank. Use it only to confirm a payee
+  the user is about to pay, as UPI apps do, and say so in the privacy notice.
+- Other providers with a mobile-number-to-UPI-ID lookup (Razorpay, PayU, Decentro) fit the same place: write a
+  `resolve()` for them and pass it to `LookupSandbox`.
 
 ## Sign-in codes (OTP)
 

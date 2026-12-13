@@ -167,6 +167,10 @@ clear answer, the payment waits and is asked about later: it is never sent twice
 | `cashfree` | `CashfreeUPI`: [Cashfree Payouts](https://www.cashfree.com/docs/api-reference/payouts/v2) sandbox: name lookup by phone or UPI ID (`validatePayout`), UPI payout, status with the UTR | Written from Cashfree's documentation and tested against a mocked Cashfree; **not yet run against the live sandbox** (needs your test keys, and Cashfree must turn on UPI payouts and validation for the account, even in the sandbox) |
 | `npci` | `NPCIUPI`: where a sponsor-bank (PSP) integration with NPCI goes | Skeleton: each method names its NPCI API |
 
+To show a typed number's **actual** UPI ID and bank-registered name while the money stays test money, keep the sandbox
+rail and set `VAANI_UPI_LOOKUP=cashfree` with Cashfree keys (`upi.LookupSandbox`). Real people's UPI IDs need Cashfree
+production keys; the sandbox only knows Cashfree's test payees. See [DEVELOPERS.md](DEVELOPERS.md#real-upi-ids-with-test-money).
+
 There is no public NPCI sandbox: UPI access goes through a sponsor bank or a payment company. Plugging one in is one
 class implementing both interfaces (five methods); the conversation, the page and the ledger do not change. With real money, the payer
 also types their **UPI PIN** in NPCI's own secure screen; Vaani's voice confirmation and fingerprint stay as the app's own
@@ -225,7 +229,8 @@ Voice recordings are sent to OpenAI only when a key is set, and Vaani does not s
 | `VAANI_DB` | Database file | `/data/vaani.db` in Docker, `/tmp/vaani.db` on Vercel, `vaani.db` otherwise |
 | `VAANI_SECRET` | Signs logins and the state each browser carries. Set the same long random value on every server copy (Vercel) | a new random value at each start (fine for Docker) |
 | `VAANI_UPI_RAIL` | Which UPI rail moves the test money: `sandbox` or `cashfree` | `sandbox` |
-| `CASHFREE_CLIENT_ID` / `CASHFREE_CLIENT_SECRET` | Cashfree Payouts **test** keys, for `VAANI_UPI_RAIL=cashfree` | empty |
+| `VAANI_UPI_LOOKUP` | `cashfree`: look payees up on real UPI (their actual UPI ID and bank name) while payments stay test money | empty |
+| `CASHFREE_CLIENT_ID` / `CASHFREE_CLIENT_SECRET` | Cashfree Payouts keys, for `VAANI_UPI_RAIL=cashfree` or `VAANI_UPI_LOOKUP=cashfree` | empty |
 | `CASHFREE_BASE_URL` | Cashfree Payouts host | `https://sandbox.cashfree.com/payout` |
 | `VAANI_OTP` | Sign-in codes: `demo` (no SMS, the code 1234 is shown) or `sms` (once an SMS provider is written into `otp.py`) | `demo` |
 Model names can change over time: change the variables, not the code.
@@ -256,7 +261,7 @@ Model names can change over time: change the variables, not the code.
 
 ## Tests
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q      # 126 tests
+pip install -r requirements-dev.txt && python -m pytest -q      # 127 tests
 ```
 They cover the 14 acceptance scenarios (sign-up, login, balance from the database, contact search, the Rs 412 transfer, both balances,
 history, insufficient balance, wrong PIN and lockout, ambiguous recipient, cancellation, no double debit, manual fallback),

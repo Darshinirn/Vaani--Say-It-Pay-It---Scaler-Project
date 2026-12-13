@@ -520,6 +520,37 @@ def test_cashfree_adapter_speaks_cashfree_payouts_v2():
     assert upi.make_rail(env={"VAANI_UPI_RAIL": "cashfree", "CASHFREE_CLIENT_ID": "a", "CASHFREE_CLIENT_SECRET": "b"}).key == "cashfree"
     with pytest.raises(NotImplementedError): upi.NPCIUPI().pay(None)
 
+def test_a_typed_number_shows_its_real_upi_id_while_the_money_stays_test_money(monkeypatch):
+    asked = []
+    def handler(req):                                  # a stand-in for Cashfree's validatePayout, with advanced details on
+        import json as js
+        body = js.loads(req.content or b"{}"); asked.append(body.get("phone") or body.get("vpa"))
+        if req.url.path.endswith("/validatePayout") and body.get("phone") == "9811122233":
+            return httpx.Response(200, json={"transfer_token": "t", "vpa": "meera.k@okaxis", "account_status": "VALID",
+                                             "name_at_bank": "MEERA KRISHNAN", "ifsc": "UTIB0000001", "ifsc_details": {"bank": "Axis Bank"}})
+        if req.url.path.endswith("/validatePayout"): return httpx.Response(200, json={"transfer_token": "", "vpa": "", "account_status": "INVALID"})
+        raise AssertionError("a lookup-only provider is never asked to pay")
+    cf = upi.CashfreeUPI("id", "secret", http=httpx.Client(transport=httpx.MockTransport(handler)))
+    rail = upi.LookupSandbox(cf, vaani.RAIL.registry)
+    p = rail.resolve("9811122233"); assert (p.vpa, p.name, p.bank) == ("meera.k@okaxis", "MEERA KRISHNAN", "Axis Bank"), p
+    assert rail.resolve("9822233344") is None                                           # not on UPI
+    d = rail.resolve("9847654321"); assert (d.name, d.vpa, d.bank) == ("Priya Nair", "9847654321@vaani", "Vaani Sandbox Bank")   # the demo's own people stay fictional
+    assert rail.resolve("6000000002").name == "Test Payee Declined" and asked == ["9811122233", "9822233344"]
+    assert rail.pay(upi.PayOrder("t1", "x@vaani", p, 100)).status == upi.SUCCESS                       # test money, never sent out
+    assert rail.pay(upi.PayOrder("t2", "x@vaani", d, 100)).status == upi.SUCCESS
+    assert rail.pay(upi.PayOrder("t3", "x@vaani", rail.resolve("6000000002"), 100)).status == upi.FAILED
+    down = upi.LookupSandbox(upi.CashfreeUPI("i", "s", http=httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(503)))))
+    assert down.resolve("9811122233").bank == "Vaani Sandbox Bank"                        # provider down: the sandbox answers, and says so
+    assert upi.make_rail(env={"VAANI_UPI_LOOKUP": "cashfree"}).describe().get("lookup") is None   # no keys: the plain sandbox
+    on = upi.make_rail(env={"VAANI_UPI_LOOKUP": "cashfree", "CASHFREE_CLIENT_ID": "a", "CASHFREE_CLIENT_SECRET": "b"})
+    assert isinstance(on, upi.LookupSandbox) and on.describe()["lookup"] == "cashfree" and on.money_in_vaani
+    monkeypatch.setattr(vaani, "RAIL", rail); vaani.PAYEES.clear(); h = login()
+    r = c.get("/api/upi/resolve", params={"handle": "98111 22233"}, headers=h).json()
+    assert (r["name"], r["vpa"], r["bank"], r["lookup"]) == ("MEERA KRISHNAN", "meera.k@okaxis", "Axis Bank", "cashfree"), r
+    r = say(h, "send 250 rupees to 98111 22233"); assert "MEERA KRISHNAN" in r["say"], r["say"]
+    bal = me(h)["balance"]; r = pay(h, say(h, "yes")["pending"]["id"], "2468")
+    assert r["ok"] and r["receipt"]["to_vpa"] == "meera.k@okaxis" and me(h)["balance"] == bal - 250, r
+
 def test_older_databases_get_upi_reference_numbers():
     path = os.path.join(tempfile.mkdtemp(), "old2.db"); d = sqlite3.connect(path)
     d.executescript("create table transfers(id text primary key, pending_id text, from_account text, to_account text, amount integer, status text, created real);")

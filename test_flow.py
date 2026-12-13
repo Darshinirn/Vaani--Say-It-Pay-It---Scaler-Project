@@ -307,7 +307,7 @@ def test_phone_contacts_are_searched_first_and_can_be_paid():
     say(h, "no")
     assert "Ashok Kumar" in say(h, "Send 50 rupees to Ashok Kumar")["say"]   # the demo directory still works
     say(h, "no")
-    assert "phone contacts or in the demo directory" in say(h, "Send 50 rupees to Zzyzx Qwerty")["say"]
+    assert "Zzyzx Qwerty's ten digit mobile number" in say(h, "Send 50 rupees to Zzyzx Qwerty")["say"]   # not found: Vaani asks for the number
 
 def test_a_name_said_in_malayalam_finds_a_contact_saved_in_english_and_back():
     h = login(lang="ml"); add_mine(h, PHONE)
@@ -320,7 +320,7 @@ def test_nobody_can_pay_or_find_someone_elses_phone_contacts():
     h2 = login(mob="9000000002")
     r = c.post("/api/pay/prepare", json={"contact_id": amma["id"], "amount": 10}, headers=h2).json(); assert not r["needs_pin"] and "not available" in r["say"]
     assert all(not x["mine"] for x in c.get("/api/contacts/search?q=Amma", headers=h2).json()["results"])
-    assert "Amma" not in say(h2, "Send 300 rupees to Amma")["say"]
+    r = say(h2, "Send 300 rupees to Amma"); assert r["state"] == "ASK_NUMBER" and "2345" not in r["say"] and not r["payee"], r["say"]   # asked for a number, nothing of user 1's
 
 def test_forgetting_phone_contacts_removes_their_numbers():
     h = login(); add_mine(h, PHONE); assert c.post("/api/contacts/mine/clear", headers=h).json()["total"] == 0
@@ -595,3 +595,77 @@ def test_the_voice_check_runs_from_this_server(name, kind):   # module scripts a
     r = c.head("/static/voice/" + name)
     assert r.status_code == 200 and kind in r.headers["content-type"], (name, r.headers.get("content-type"))
     if name.endswith(".onnx"): assert int(r.headers["content-length"]) > 20_000_000
+
+
+# ---------- a name that is not in the contacts: Vaani asks for the number and shows the UPI ID before paying ----------
+def test_a_name_not_in_the_contacts_asks_for_the_number_and_shows_the_upi_id():
+    h = login()
+    r = say(h, "Send 500 rupees to Ramesh"); assert r["state"] == "ASK_NUMBER" and "Ramesh's ten digit mobile number" in r["say"] and not r["pending"], r["say"]
+    r = say(h, "98476 543"); assert r["state"] == "ASK_NUMBER" and "I heard 8 digits" in r["say"], r["say"]
+    r = say(h, "98476 54321"); assert "You asked for Ramesh" in r["say"] and "registered on UPI to Priya Nair" in r["say"], r["say"]   # the bank's name, and the mismatch
+    assert (r["payee"]["vpa"], r["payee"]["bank_name"], r["payee"]["amount"]) == ("9847654321@vaani", "Priya Nair", 500)
+    r = say(h, "yes"); assert r["needs_pin"] and "500" in r["say"], r["say"]
+    r = pay(h, r["pending"]["id"], "2468"); assert r["ok"] and r["receipt"]["to_vpa"] == "9847654321@vaani", r["say"]
+    r = say(h, "Send 100 rupees to Payee"); assert r["state"] == "ASK_NUMBER", r["say"]
+    r = say(h, "6000000001"); assert "on UPI as Test Payee Success" in r["say"] and r["payee"]["vpa"] == "6000000001@vaani", r["say"]   # the same person: no warning
+    say(h, "no")
+
+def test_asking_for_a_number_can_be_cancelled_and_works_in_hindi_and_after_who():
+    h = login(lang="hi")
+    r = say(h, "Ramesh ko 500 rupaye bhejo"); assert r["state"] == "ASK_NUMBER" and "Ramesh" in r["say"] and "मोबाइल नंबर" in r["say"], r["say"]
+    r = say(h, "नहीं"); assert r["state"] == "IDLE" and not r["pending"], r["say"]
+    r = say(h, "पैसे भेजो"); assert r["state"] == "ASK_PAYEE", r["say"]
+    r = say(h, "Ramesh"); assert r["state"] == "ASK_NUMBER", r["say"]
+    r = say(h, "मेरा बैलेंस कितना है"); assert r["state"] == "IDLE" and "12,450" in r["say"], r["say"]   # another question: answered, not taken as a number
+    say(h, "Ramesh ko 500 rupaye bhejo"); assert say(h, "hmm")["state"] == say(h, "hmm")["state"] == "ASK_NUMBER"
+    assert say(h, "hmm")["state"] == "IDLE"                                    # asked three times: Vaani stops asking
+
+def test_a_number_already_in_the_contacts_keeps_its_saved_name():
+    h = login(); add_mine(h, PHONE)
+    say(h, "Send 100 rupees to Ramu"); r = say(h, "98470 12345"); assert "Amma" in r["say"] and r["state"] == "VERIFY", r["say"]
+    assert "Amma" in [x["name"] for x in c.get("/api/contacts/mine", headers=h).json()["items"]]
+
+# ---------- sign-in codes: one interface, the demo code until an SMS provider is set up (otp.py) ----------
+def test_the_sign_in_code_comes_from_a_replaceable_sender(monkeypatch):
+    otp = vaani.otp
+    r = c.post("/api/auth/otp", json={"mobile": "9123456780"}).json()
+    assert (r["to"], r["demo_code"], r["real_sms"]) == ("XXXXXX6780", "1234", False)
+    assert otp.make_otp({"VAANI_OTP": "sms"}).key == "demo"                      # not set up yet: the demo code, never a broken sign-in
+    class Sms(otp.OtpSender):                                                     # what an SMS provider looks like: two methods
+        key, real_sms = "fake", True
+        def send(self, mobile): return otp.Sent(otp.masked(mobile), None)
+        def check(self, mobile, code): return code == "424242"
+    monkeypatch.setattr(vaani, "OTP_SENDER", Sms())
+    r = c.post("/api/auth/otp", json={"mobile": "9123456780"}).json(); assert r["demo_code"] is None and "sent by SMS to XXXXXX6780" in r["note"]
+    bad = c.post("/api/auth/verify", json={"mobile": "9123456780", "otp": "1234"}); assert bad.status_code == 400 and "1234" not in bad.text
+    assert c.post("/api/auth/verify", json={"mobile": "9123456780", "otp": "424242"}).json()["token"]
+
+# ---------- a real bank: one class implementing both interfaces, and nothing else changes (upi.py) ----------
+def test_a_real_bank_plugs_in_by_implementing_the_two_interfaces(monkeypatch):
+    calls = []
+    class Bank(upi.UPIRail, upi.PayerBank):           # what an NPCI integration looks like: five methods, two flags
+        key, label, test_money, money_in_vaani, pin_at_bank, handle = "bank", "Bank UPI", False, False, True, "okbank"
+        def __init__(self): self.bal = {"ACC1": 9000}
+        def accounts(self, mobile): calls.append(("accounts", mobile)); return [upi.BankAccount("ACC1", "Savings", "XXXXXX7788", "Bank of Test")]
+        def balance(self, mobile, account, cred=""): return self.bal.get(account)
+        def resolve(self, handle): return upi.Payee(handle, "ravi@okbank", "RAVI KUMAR", "Bank of Test") if handle == "9811111111" else None
+        def pay(self, order):
+            calls.append(("pay", order.account, order.cred, order.amount))
+            if order.cred != "1357": return upi.PayResult(upi.FAILED, code="ZM", reason="incorrect UPI PIN")
+            self.bal[order.account] -= order.amount; return upi.PayResult(upi.SUCCESS, "612345678901", "00")
+        def status(self, txn_id): raise AssertionError("not needed")
+    monkeypatch.setattr(vaani, "RAIL", Bank())
+    r = c.post("/api/auth/verify", json={"mobile": "9811100000", "otp": "1234"}).json(); h = {"x-token": r["token"]}
+    assert [(a["id"], a["masked"], a["bank"]) for a in r["accounts"]] == [("ACC1", "XXXXXX7788", "Bank of Test")]
+    assert r["pin_at_bank"] and c.post("/api/profile/register", json={"name": "Asha", "lang": "en", "primary_account": "ACC1"}, headers=h).status_code == 200   # no Vaani PIN
+    m = me(h); assert (m["balance"], m["masked"], m["vpa"]) == (9000, "XXXXXX7788", "9811100000@okbank"), m
+    assert "9,000 rupees" in say(h, "what is my balance")["say"]
+    r = say(h, "send 250 rupees to 98111 11111"); assert "RAVI KUMAR" in r["say"], r["say"]
+    r = pay(h, say(h, "yes")["pending"]["id"], "1357"); assert r["ok"] and ("pay", "ACC1", "1357", 250) in calls, r["say"]   # the PIN goes to the bank
+    assert me(h)["balance"] == 8750 and ledger() == (0, 0) and "8,750" in r["say"]          # the bank moved it: Vaani only keeps its record
+    say(h, "send 100 rupees to 98111 11111"); r = pay(h, say(h, "yes")["pending"]["id"], "0000")
+    assert not r["ok"] and "UPI PIN was not correct" in r["say"] and me(h)["balance"] == 8750, r["say"]   # the bank's answer, said plainly
+    with vaani.closing(vaani.db()) as d: assert not d.execute("select 1 from accounts where owner_mobile='9811100000' and kind='demo'").fetchone()   # no test accounts made
+    Bank.balance = lambda self, mobile, account, cred="": None                  # a bank that needs the UPI PIN for the balance
+    assert "only after you enter your UPI PIN" in say(h, "what is my balance")["say"]
+    r = pay(h, (say(h, "send 50 rupees to 98111 11111"), say(h, "yes"))[1]["pending"]["id"], "1357"); assert r["ok"] and "ends in 8901" in r["say"] and "balance" not in r["say"], r["say"]

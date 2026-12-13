@@ -1,18 +1,31 @@
-"""UPI rails for Vaani: one small interface, any provider behind it.
+"""UPI for Vaani: two small interfaces, any provider behind them.
 
-Vaani's payment engine (app.py) never talks to a bank. It asks a UPIRail the same three questions a UPI app asks
-NPCI through its sponsor bank:
+Vaani's payment engine (app.py) never talks to a bank directly. It asks the questions a UPI app asks NPCI through its
+sponsor bank (PSP), and each method below is one NPCI UPI API:
 
-    resolve(handle)   who is this?          mobile number or UPI ID -> the payee's bank-registered name   (NPCI ReqValAdd)
-    pay(order)        move the money        SUCCESS / FAILED / PENDING, with the 12-digit UPI reference    (NPCI ReqPay)
-    status(txn_id)    what happened?        for PENDING answers and lost connections                       (NPCI ReqChkTxn)
+    PayerBank: the user's own bank
+      accounts(mobile)          which accounts can this mobile pay from?         ReqListAccount
+      balance(mobile, account)  how much is in it?                               ReqBalEnq
+    UPIRail: the UPI switch
+      resolve(handle)           who is this? the payee's bank-registered name    ReqValAdd (or the UPI Number mapper)
+      pay(order)                move the money: SUCCESS / FAILED / PENDING       ReqPay
+      status(txn_id)            what happened to an earlier payment?             ReqChkTxn
 
-Rails in this file (choose with VAANI_UPI_RAIL):
-    sandbox    SandboxUPI    the default. Vaani's own UPI switch for test money: no keys, works offline.
-    cashfree   CashfreeUPI   Cashfree Payouts sandbox (or production, with production keys): real HTTP calls.
-    npci       NPCIUPI       where a sponsor-bank (PSP) integration with NPCI goes. Not available to a prototype.
+Implementations in this file (choose with VAANI_UPI_RAIL):
+    sandbox    SandboxUPI    the default. Vaani's own UPI switch for test money: no keys, works offline. The payer's
+                             accounts are Vaani's test bank (TestBank in app.py), and the money moves in Vaani's ledger.
+    cashfree   CashfreeUPI   Cashfree Payouts sandbox (or production, with production keys): real HTTP calls for the
+                             payee side; the payer's accounts are still Vaani's test bank.
+    npci       NPCIUPI       where a sponsor-bank (PSP) integration with NPCI goes: one class that is both the rail and
+                             the payer's bank. Every method names its NPCI API and raises NotImplementedError until then.
 
-Plugging in a real rail is one subclass: app.py, the voice flow and the page do not change.
+Two class attributes tell the engine what the rail does itself:
+    money_in_vaani   True: the test money lives in Vaani's database, so Vaani's ledger moves it and Vaani's test bank
+                     answers accounts() and balance(). False: the bank holds the money; Vaani keeps only its own record.
+    pin_at_bank      True: the bank checks the UPI PIN. Vaani never stores one; the PIN (on a phone, the encrypted block
+                     from NPCI's Common Library) travels in PayOrder.cred. False: Vaani checks its own test PIN.
+
+Plugging in a real bank is one subclass of both interfaces: app.py, the voice flow and the page do not change.
 """
 from __future__ import annotations
 
@@ -43,12 +56,23 @@ class Payee:
 
 
 @dataclass(frozen=True)
+class BankAccount:
+    ref: str               # the bank's id for this account (sandbox: Vaani's account id; NPCI: the account reference)
+    label: str             # Savings, Salary, Pension...
+    masked: str            # XXXXXX1234: all a UPI app ever shows of the account number
+    bank: str = ""
+    balance: Optional[int] = None   # only Vaani's test bank shows it before the PIN; a real bank says it after ReqBalEnq
+
+
+@dataclass(frozen=True)
 class PayOrder:
     txn_id: str            # Vaani's id for this payment. The same id on every retry, so a rail never pays twice.
     payer: str             # the payer's UPI ID
     payee: Payee
     amount: int            # whole rupees
     note: str = "Vaani"
+    account: str = ""      # the payer's account (BankAccount.ref) the money leaves
+    cred: str = ""         # for a rail with pin_at_bank: the UPI PIN credential the bank checks. Empty otherwise.
 
 
 @dataclass(frozen=True)
@@ -63,11 +87,26 @@ class UPIError(Exception):
     """The rail could not be reached or gave an answer Vaani cannot read. The caller decides what is safe."""
 
 
+class PayerBank(ABC):
+    """The payer's own bank: which accounts they can pay from, and what is in them."""
+
+    @abstractmethod
+    def accounts(self, mobile: str) -> list:
+        """BankAccount list for the accounts linked to this mobile number (NPCI ReqListAccount). Raises UPIError."""
+
+    @abstractmethod
+    def balance(self, mobile: str, account: str, cred: str = "") -> Optional[int]:
+        """Whole rupees in that account (NPCI ReqBalEnq), or None when the bank needs the UPI PIN first. Raises UPIError."""
+
+
 class UPIRail(ABC):
     """What Vaani needs from UPI. Subclass it to plug in a provider."""
     key = "abstract"       # the VAANI_UPI_RAIL value
     label = "UPI"          # shown and said to users
     test_money = True      # False only for a rail that moves real money
+    money_in_vaani = True  # the money lives in Vaani's test bank and ledger (see the top of this file)
+    handle = "vaani"       # the payer's UPI ID is <mobile>@<handle>
+    pin_at_bank = False    # the bank checks the UPI PIN, carried in PayOrder.cred
 
     @abstractmethod
     def resolve(self, handle: str) -> Optional[Payee]:
@@ -81,7 +120,7 @@ class UPIRail(ABC):
     def status(self, txn_id: str) -> PayResult:
         """The final (or still PENDING) result of an earlier pay(). Raises UPIError."""
 
-    def describe(self) -> dict: return {"rail": self.key, "label": self.label, "test_money": self.test_money}
+    def describe(self) -> dict: return {"rail": self.key, "label": self.label, "test_money": self.test_money, "pin_at_bank": self.pin_at_bank}
 
 
 def rrn_for(txn_id: str) -> str:
@@ -132,28 +171,40 @@ class SandboxUPI(UPIRail):
         return PayResult(SUCCESS, rrn_for(txn_id), "00")   # a pending sandbox payment settles on the first check
 
 
-class NPCIUPI(UPIRail):
+class NPCIUPI(UPIRail, PayerBank):
     """Where a real UPI integration goes, once a sponsor bank (PSP) connects Vaani to NPCI's UPI switch.
 
-    Each method is one NPCI UPI API, carried by the bank's SDK or API gateway. Two things change for real money:
-      * the payer approves with their UPI PIN, typed into NPCI's Common Library on the phone (never into Vaani);
-        Vaani's voice confirmation and fingerprint stay as the app's own check before that;
-      * results arrive asynchronously (callbacks), so pay() usually returns PENDING and status() settles it,
-        which the payment engine already handles.
+    One class is both the rail and the payer's bank. Each method is one NPCI UPI API, carried by the sponsor bank's SDK
+    or API gateway; fill in the five bodies and set VAANI_UPI_RAIL=npci. What changes for real money:
+      * the UPI PIN is typed into NPCI's Common Library (CL) on the phone, never into Vaani's page. CL returns an
+        encrypted credential block, which reaches pay() and balance() as `cred`; the issuing bank checks it and answers
+        ZM (wrong PIN) or Z6 (too many tries). Vaani's voice confirmation and fingerprint stay as the app's own check;
+      * the bank holds the money, so Vaani's ledger records each payment but moves no balance (money_in_vaani False);
+      * results can arrive later (callbacks), so pay() may return PENDING and status() settles it: the engine handles it;
+      * signing up binds the device with an SMS from the phone and sets the UPI PIN with the bank (ReqRegMob).
     """
     key, label, test_money = "npci", "UPI", False
+    money_in_vaani, pin_at_bank = False, True
+    handle = "psp"         # your sponsor bank's UPI handle (the part after @ in your users' UPI IDs)
+    TODO = "needs a sponsor bank (PSP) connection to NPCI"
 
     def __init__(self, psp_client=None):
         self.psp = psp_client       # the sponsor bank's client: signing keys, device binding, callbacks
 
-    def resolve(self, handle):      # ReqValAdd (validate address) or the UPI Number mapper -> RespValAdd: maskName, IFSC
-        raise NotImplementedError("needs a sponsor bank (PSP) connection to NPCI")
+    def accounts(self, mobile):     # ReqListAccount -> RespListAccount: accRefNumber, maskedAccnumber, IFSC, accType
+        raise NotImplementedError(self.TODO)
 
-    def pay(self, order):           # ReqPay (type PAY) -> RespPay: result, errCode, custRef (the RRN)
-        raise NotImplementedError("needs a sponsor bank (PSP) connection to NPCI")
+    def balance(self, mobile, account, cred=""):   # ReqBalEnq with the CL credential -> RespBalEnq: balance
+        raise NotImplementedError(self.TODO)
+
+    def resolve(self, handle):      # ReqValAdd (validate address) or the UPI Number mapper -> RespValAdd: maskName, IFSC
+        raise NotImplementedError(self.TODO)
+
+    def pay(self, order):           # ReqPay (type PAY, order.cred as the credential) -> RespPay: result, errCode, custRef (the RRN)
+        raise NotImplementedError(self.TODO)
 
     def status(self, txn_id):       # ReqChkTxn -> RespChkTxn
-        raise NotImplementedError("needs a sponsor bank (PSP) connection to NPCI")
+        raise NotImplementedError(self.TODO)
 
 
 class CashfreeUPI(UPIRail):

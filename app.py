@@ -4,6 +4,8 @@ Speech is recognised by OpenAI Whisper when OPENAI_API_KEY is set (server side o
 Understanding is rule-based in both cases (no LLM). Every financial change goes through
 prepare_transfer -> confirm_transfer (PIN or fingerprint, revalidation, UPI rail, atomic double-entry, idempotent).
 Money moves through a UPI rail (upi.py): Vaani's own UPI sandbox by default, Cashfree's sandbox with keys, a bank later.
+The payer's accounts and balance come from a PayerBank (upi.py): Vaani's test bank here, the real bank through NPCI later.
+Sign-in codes come from an OtpSender (otp.py): the on-screen demo code here, an SMS provider later.
 Tables mirror the planned Supabase schema; this prototype runs on SQLite.
 """
 import asyncio, base64, difflib, hashlib, hmac, json, os, random, re, secrets, sqlite3, time, uuid, zlib
@@ -14,14 +16,14 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-import upi
+import otp, upi
 
 BASE = Path(__file__).parent
 # Vercel only allows writing to /tmp (and each Vercel instance has its own copy, so demo data can reset there).
 DB = os.environ.get("VAANI_DB") or ("/tmp/vaani.db" if os.environ.get("VERCEL") else "vaani.db")
-OTP = "1234"                                   # fixed TEST code, not real SMS
 PER_TXN, PER_DAY, EXPIRY, MAX_TRIES, LOCK_SECS = 5000, 10000, 300, 3, 300
 app = FastAPI(title="Vaani (test money only)")
+OTP_SENDER = otp.make_otp()                    # sign-in codes: the demo code 1234 until an SMS provider is set up (otp.py)
 now = time.time
 def db():
     c = sqlite3.connect(DB, isolation_level=None, timeout=10); c.row_factory = sqlite3.Row
@@ -104,6 +106,21 @@ def ensure_accounts(mobile):
                 c.execute("insert into accounts values(?,?,?,?,?,?,?,1)", (f"u{mobile}_{k}", "demo", mobile, "", label, no, r.randrange(3000, 60000, 50)))
             c.execute("commit")
         except sqlite3.IntegrityError: c.execute("rollback")          # a parallel request created them first
+
+class TestBank(upi.PayerBank):
+    """The payer's bank for test money: every 10-digit number gets two or three fictional accounts (ensure_accounts),
+    kept with their balances in Vaani's database. A real bank takes its place through upi.NPCIUPI."""
+    NAME = "Vaani Sandbox Bank"
+    def accounts(self, mobile):
+        ensure_accounts(mobile)
+        with closing(db()) as c:
+            return [upi.BankAccount(r["id"], r["label"], mask(r["acct_no"]), self.NAME, r["balance"])
+                    for r in c.execute("select * from accounts where owner_mobile=? order by id", (mobile,))]
+    def balance(self, mobile, account, cred=""):
+        with closing(db()) as c: r = c.execute("select balance from accounts where id=? and owner_mobile=?", (account, mobile)).fetchone()
+        return r["balance"] if r else None
+TEST_BANK = TestBank()
+def bank(): return TEST_BANK if RAIL.money_in_vaani else RAIL      # who holds the payer's money: Vaani's test bank, or the real one
 
 CONTACTS, CBY, MINE, DIR_MOB = [], {}, {}, {}      # the demo directory, every contact by id, each user's own contacts, directory by mobile
 UPI_CAT = "UPI payee"                              # a number looked up on UPI and paid; saved with the user's contacts
@@ -198,7 +215,7 @@ def snapshot(mobile):
         mine = [[r["id"], r["name"], r["mobile"], r["active"], r["category"]] for r in c.execute("select * from contacts where owner=? order by id", (mobile,))]
         keys = [[r["cred_id"], r["pubkey"], r["alg"], r["sign_count"]] for r in c.execute("select * from passkeys where mobile=? order by cred_id", (mobile,))]
     s = S.get(pid)
-    sess = s and [s[k] for k in SESS_KEYS] + [s["contact"]["id"] if s["contact"] else None, [x["id"] for x in s["cands"]], [x["id"] for x in s["pool"]]]
+    sess = s and [s[k] for k in SESS_KEYS] + [s["contact"]["id"] if s["contact"] else None, [x["id"] for x in s["cands"]], [x["id"] for x in s["pool"]], s.get("want", "")]
     body = {"m": mobile, "pid": pid, "p": prof, "a": acc, "pt": pend, "t": tr, "s": sess, "c": mine, "k": keys}
     body["h"] = hashlib.sha256(json.dumps(body, separators=(",", ":"), sort_keys=True).encode()).hexdigest()[:20]
     return body
@@ -288,7 +305,7 @@ def _import_state(token):
     s = st.get("s")
     if not s: S.pop(pid, None); return
     d = dict(zip(SESS_KEYS, s[:len(SESS_KEYS)]))
-    d.update(contact=CBY.get(s[7]), cands=[CBY[i] for i in s[8] if i in CBY], pool=[CBY[i] for i in s[9] if i in CBY])
+    d.update(contact=CBY.get(s[7]), cands=[CBY[i] for i in s[8] if i in CBY], pool=[CBY[i] for i in s[9] if i in CBY], want=s[10] if len(s) > 10 else "")
     S[pid] = d
 
 def audit(c, pid, ev, detail=""): c.execute("insert into audit_logs(ts,profile_id,event,detail) values(?,?,?,?)", (now(), pid, ev, detail))
@@ -425,6 +442,29 @@ HI = {
 }
 assert set(HI) == set(M), set(HI) ^ set(M)
 for _k in M: M[_k] = M[_k][:2] + (HI[_k],)
+M.update({   # English, Malayalam, Hindi
+ "bal_bank": ("Your bank shows the balance of your {acct} account only after you enter your UPI PIN. Please check it in your bank's app for now.",
+              "യുപിഐ പിൻ നൽകിയാൽ മാത്രമേ ബാങ്ക് നിങ്ങളുടെ {acct} അക്കൗണ്ടിലെ ബാലൻസ് കാണിക്കൂ. ഇപ്പോൾ ബാങ്കിന്റെ ആപ്പിൽ നോക്കൂ.",
+              "आपका बैंक {acct} अकाउंट का बैलेंस यूपीआई पिन डालने के बाद ही बताता है। अभी के लिए बैंक के ऐप में देख लीजिए।"),
+ "success_bank": ("Your payment of {a} rupees to {n} was successful. The UPI reference number ends in {r}.",
+                  "{n}-ന് {a} രൂപ വിജയകരമായി അയച്ചു. യുപിഐ റഫറൻസ് നമ്പർ {r}-ൽ അവസാനിക്കുന്നു.",
+                  "{n} को {a} रुपये भेज दिए गए। यूपीआई रेफरेंस नंबर {r} पर खत्म होता है।"),
+ "ask_num": ("I could not find {n} in your contacts. Tell me {n}'s ten digit mobile number, and I will check on UPI whose number it is. Or say cancel.",
+             "{n} നിങ്ങളുടെ കോൺടാക്റ്റുകളിൽ ഇല്ല. {n}-ന്റെ പത്തക്ക മൊബൈൽ നമ്പർ പറയൂ, അത് ആരുടേതാണെന്ന് യുപിഐയിൽ നോക്കാം. അല്ലെങ്കിൽ റദ്ദാക്കൂ എന്ന് പറയൂ.",
+             "{n} आपके कॉन्टैक्ट में नहीं मिले। {n} का दस अंकों का मोबाइल नंबर बोलिए, मैं यूपीआई पर देखूंगी कि यह नंबर किसका है। या कैंसल बोलिए।"),
+ "ask_num_who": ("I could not find that name in your contacts. Tell me their ten digit mobile number, and I will check on UPI whose number it is. Or say cancel.",
+                 "ആ പേര് നിങ്ങളുടെ കോൺടാക്റ്റുകളിൽ ഇല്ല. അവരുടെ പത്തക്ക മൊബൈൽ നമ്പർ പറയൂ, അത് ആരുടേതാണെന്ന് യുപിഐയിൽ നോക്കാം. അല്ലെങ്കിൽ റദ്ദാക്കൂ എന്ന് പറയൂ.",
+                 "यह नाम आपके कॉन्टैक्ट में नहीं मिला। उनका दस अंकों का मोबाइल नंबर बोलिए, मैं यूपीआई पर देखूंगी कि यह नंबर किसका है। या कैंसल बोलिए।"),
+ "ask_num_again": ("I heard {k} digits. Please say all ten digits of the mobile number, or say cancel.",
+                   "{k} അക്കങ്ങൾ കേട്ടു. മൊബൈൽ നമ്പറിന്റെ പത്ത് അക്കങ്ങളും പറയൂ, അല്ലെങ്കിൽ റദ്ദാക്കൂ എന്ന് പറയൂ.",
+                   "मैंने {k} अंक सुने। मोबाइल नंबर के पूरे दस अंक बोलिए, या कैंसल बोलिए।"),
+ "upi_asked": ("Please check. You asked for {n}, but number ending {l} is registered on UPI to {u}. Do you want to send money to {u}? Say yes or no.",
+               "ശ്രദ്ധിക്കൂ. നിങ്ങൾ പറഞ്ഞത് {n} എന്നാണ്, പക്ഷേ {l}-ൽ അവസാനിക്കുന്ന നമ്പർ യുപിഐയിൽ {u}-ന്റെ പേരിലാണ്. {u}-ന് പണം അയക്കണോ? അതെ അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ.",
+               "ध्यान दीजिए। आपने {n} कहा था, लेकिन {l} पर खत्म होने वाला नंबर यूपीआई पर {u} के नाम से रजिस्टर्ड है। क्या आप {u} को पैसे भेजना चाहते हैं? हां या नहीं बोलिए।"),
+})
+WHY.update({"Z9": ("there is not enough money in your account", "അക്കൗണ്ടിൽ ആവശ്യത്തിന് പണമില്ല", "आपके अकाउंट में पैसे काफ़ी नहीं हैं"),
+            "ZM": ("the UPI PIN was not correct", "യുപിഐ പിൻ തെറ്റായിരുന്നു", "यूपीआई पिन सही नहीं था"),
+            "Z6": ("the UPI PIN was wrong too many times. Please try again tomorrow", "യുപിഐ പിൻ പല തവണ തെറ്റി. നാളെ വീണ്ടും ശ്രമിക്കൂ", "यूपीआई पिन कई बार गलत हुआ। कल फिर कोशिश कीजिए")})
 LANGS = ("en", "ml", "hi")
 LI = {"en": 0, "ml": 1, "hi": 2}            # which wording a language uses
 LANG_NAME = {"en": ("English", "ഇംഗ്ലീഷ്", "इंग्लिश"), "ml": ("Malayalam", "മലയാളം", "मलयालम"), "hi": ("Hindi", "ഹിന്ദി", "हिंदी")}
@@ -774,7 +814,7 @@ def nf(P): return "notfound_mine" if MINE.get(P["mobile"]) else "notfound"
 # ---------- UPI: who a number belongs to, and the rail that moves the money (upi.py) ----------
 RAIL = upi.make_rail(registry=lambda m: DIR_MOB[m]["name"] if m in DIR_MOB else None)   # the sandbox knows the directory's names
 PAYEES = {}
-def payer_vpa(P): return f"{P['mobile']}@vaani"   # the user's own UPI ID: the one their payments are sent from
+def payer_vpa(P): return f"{P['mobile']}@{RAIL.handle}"   # the user's own UPI ID: the one their payments are sent from
 def lookup(handle):
     """The rail's answer for a mobile number or UPI ID (a Payee, or None: not on UPI), kept 10 minutes. Raises upi.UPIError."""
     hit = PAYEES.get(handle)
@@ -814,7 +854,7 @@ def prepare_transfer(P, contact_id, amt):
         if not ct or not ct["active"] or not ct["ac_on"] or (ct["owner"] and ct["owner"] != P["mobile"]): return "notfound", None
         if not isinstance(amt, int) or amt <= 0: return "badamt", None
         if amt > PER_TXN: return "over", None
-        if a["balance"] < amt: return "nobal", None
+        if a["balance"] is not None and a["balance"] < amt: return "nobal", None    # None: a real bank keeps the balance and answers Z9
         used = c.execute("""select coalesce(sum(t.amount),0) from transfers t join accounts s on s.id=t.from_account
             where s.owner_mobile=? and t.status='success' and t.created>=?""", (P["mobile"], day0())).fetchone()[0]
         if used + amt > PER_DAY: return "daylim", None
@@ -856,7 +896,7 @@ def authorize(P, pend_id, pin, approved):
         if pend["status"] == "success": rrn = rrn_of(c, pend_id); c.execute("rollback"); return {"key": "success", "pend": dict(pend), "dup": True, "rrn": rrn}
         if pend["status"] == "processing": c.execute("rollback"); return {"key": "processing"}   # sent already: only ask what happened
         if p["locked_until"] > now(): c.execute("rollback"); return {"key": "locked"}
-        if not approved and not hmac.compare_digest(hpin(pin or "", p["pin_salt"]), p["pin_hash"]):
+        if not approved and not RAIL.pin_at_bank and not hmac.compare_digest(hpin(pin or "", p["pin_salt"]), p["pin_hash"]):   # a real bank checks its own UPI PIN
             fails, lock = p["pin_fails"] + 1, 0
             if fails >= MAX_TRIES: fails, lock = 0, now() + LOCK_SECS
             c.execute("update profiles set pin_fails=?, locked_until=? where id=?", (fails, lock, P["id"]))
@@ -870,7 +910,7 @@ def authorize(P, pend_id, pin, approved):
         a = c.execute("select * from accounts where id=? and owner_mobile=? and active=1", (pend["from_account"], P["mobile"])).fetchone()
         b = c.execute("select * from accounts where id=? and active=1", (pend["to_account"],)).fetchone()
         if not a or not b: return end("failed", "notfound")
-        if a["balance"] < pend["amount"]: return end("failed", "nobal")
+        if a["balance"] is not None and a["balance"] < pend["amount"]: return end("failed", "nobal")
         used = c.execute("""select coalesce(sum(t.amount),0) from transfers t join accounts s on s.id=t.from_account
             where s.owner_mobile=? and t.status='success' and t.created>=?""", (P["mobile"], day0())).fetchone()[0]
         if used + pend["amount"] > PER_DAY: return end("failed", "daylim")
@@ -878,7 +918,8 @@ def authorize(P, pend_id, pin, approved):
         if not payee: return end("failed", "notupi")
         c.execute("update pending_transfers set status='processing' where id=?", (pend_id,))
         audit(c, P["id"], "upi_pay", f"{pend_id} {RAIL.key} {payee.vpa}"); c.execute("commit")
-        return {"key": "go", "order": upi.PayOrder(pend_id, payer_vpa(P), payee, pend["amount"])}
+        cred = (pin or "") if RAIL.pin_at_bank and not approved else ""
+        return {"key": "go", "order": upi.PayOrder(pend_id, payer_vpa(P), payee, pend["amount"], account=pend["from_account"], cred=cred)}
     except Exception as e:
         try: c.execute("rollback")
         except Exception: pass
@@ -901,11 +942,13 @@ def settle(P, pend_id, res, approved=False):
             audit(c, P["id"], "upi_declined", f"{pend_id} {res.code} {res.reason}"[:300]); c.execute("commit")
             return {"key": "declined", "code": res.code, "why": res.reason}
         tid, amt = uuid.uuid4().hex, pend["amount"]
-        c.execute("update accounts set balance=balance-? where id=?", (amt, pend["from_account"]))
-        c.execute("update accounts set balance=balance+? where id=?", (amt, pend["to_account"]))
+        if RAIL.money_in_vaani:                                   # test money: Vaani's ledger is the bank. A real bank has moved it already.
+            c.execute("update accounts set balance=balance-? where id=?", (amt, pend["from_account"]))
+            c.execute("update accounts set balance=balance+? where id=?", (amt, pend["to_account"]))
         ins(c, "transfers", TR_COLS, (tid, pend_id, pend["from_account"], pend["to_account"], amt, "success", now(), res.rrn))
-        c.execute("insert into ledger_entries(transfer_id,account_id,delta) values(?,?,?)", (tid, pend["from_account"], -amt))
-        c.execute("insert into ledger_entries(transfer_id,account_id,delta) values(?,?,?)", (tid, pend["to_account"], amt))
+        if RAIL.money_in_vaani:
+            c.execute("insert into ledger_entries(transfer_id,account_id,delta) values(?,?,?)", (tid, pend["from_account"], -amt))
+            c.execute("insert into ledger_entries(transfer_id,account_id,delta) values(?,?,?)", (tid, pend["to_account"], amt))
         c.execute("update pending_transfers set status='success' where id=?", (pend_id,))
         c.execute("insert or ignore into beneficiaries values(?,?,?)", (P["id"], pend["contact_id"], now()))
         audit(c, P["id"], "execute", f"{tid} rrn {res.rrn}" + (" passkey" if approved else "")); c.execute("commit")
@@ -934,13 +977,22 @@ def receipt(P, r, pend_id):
             "bank": payee.bank if payee else "", "rrn": rrn, "from": p["label"], "masked": mask(p["acct_no"]), "vpa": payer_vpa(P), "at": now()}
 
 def my_balance(P):
-    with closing(db()) as c: return c.execute("select label,balance,acct_no from accounts where id=?", (P["primary_account"],)).fetchone()
+    """The main account: its name, number and balance, from the payer's bank. Balance None: the bank needs the UPI PIN."""
+    with closing(db()) as c: r = c.execute("select label, acct_no from accounts where id=?", (P["primary_account"],)).fetchone()
+    try: bal = bank().balance(P["mobile"], P["primary_account"])
+    except (upi.UPIError, NotImplementedError): bal = None
+    return {"label": r["label"] if r else "", "acct_no": r["acct_no"] if r else "", "balance": bal}
+def bal_say(P, l):
+    b = my_balance(P)
+    return t("bal", l, acct=b["label"], a=f"{b['balance']:,}") if b["balance"] is not None else t("bal_bank", l, acct=b["label"])
 def result_say(P, r, l):
     k = r["key"]
     if k == "success":
         p = r["pend"]
         with closing(db()) as c: n = paid_name(dict(c.execute("select name, mobile, owner, 0 as mine from contacts where id=?", (p["contact_id"],)).fetchone()))
-        return t("success_ref" if r.get("rrn") else "success", l, a=f"{p['amount']:,}", n=n, b=f"{my_balance(P)['balance']:,}", r=(r.get("rrn") or "")[-4:])
+        b = my_balance(P)["balance"]
+        if b is None: return t("success_bank", l, a=f"{p['amount']:,}", n=n, r=(r.get("rrn") or "")[-4:])
+        return t("success_ref" if r.get("rrn") else "success", l, a=f"{p['amount']:,}", n=n, b=f"{b:,}", r=(r.get("rrn") or "")[-4:])
     if k == "declined":
         why = WHY.get(r.get("code"), (r.get("why") or "no reason was given", "ബാങ്ക് കാരണം പറഞ്ഞില്ല", "बैंक ने कोई कारण नहीं बताया"))
         return t2("declined", l, lambda L: {"why": why[LI[L]]})
@@ -966,14 +1018,16 @@ def history(P, l, n=3, status_only=False):
 
 # ---------- the conversation ----------
 def new_sess(P): return dict(state="IDLE", lang=P["lang"], fails=0, menu=False, pool=[], cands=[], contact=None, amt=None, pend=None, last="")
-def reset_flow(s): cancel_pending(s["pend"]); s.update(state="IDLE", pool=[], cands=[], contact=None, amt=None, pend=None)
+def reset_flow(s): cancel_pending(s["pend"]); s.update(state="IDLE", pool=[], cands=[], contact=None, amt=None, pend=None, want="")
 
-def resolve(s, P, found, amt, num=False):
+def resolve(s, P, found, amt, num=False, asked=""):
     l = s["lang"]; s["amt"] = amt
     if not found: s.update(state="IDLE"); return t(nf(P), l)
     if len(found) == 1:
         s.update(state="VERIFY", contact=found[0], pool=[], cands=[]); c = found[0]; l4 = c["mobile"][-4:]
         u = bank_name(c) if c["mine"] or num else ""          # the name at the bank: said before any money moves
+        if u and asked and not same_person(asked, u):         # "send to Ramesh", then a number that is someone else's
+            return t("upi_asked", l, n=asked, u=u, l=l4)
         if u and c["mine"] and c["category"] != UPI_CAT:
             return t("upi_mine" if same_person(c["name"], u) else "upi_diff", l, n=c["name"], u=u, l=l4)
         if u: return t("upi_num", l, u=u, c=f", {c['city']}" if c["city"] else "", l=l4)
@@ -990,7 +1044,33 @@ def payee_step(s, P, text, amt):   # a name, or a mobile number that may be new:
         c, why = upi_contact(P, m)
         if not c: s.update(state="IDLE"); return t(why, s["lang"], l=m[-4:])
         found = [c]
+    if not found and name_words(text): return ask_number(s, P, text, amt)
     return resolve(s, P, found, amt, num=bool(m))
+
+def asked_name(text):   # the name in "send 500 to Ramesh", as said: "Ramesh"
+    keep = set(name_words(text))
+    return " ".join(w if re.search(r"[^\x00-\x7f]", w) else w.capitalize() for w in words_of(text) if pkey(w) in keep)[:40]
+def ask_number(s, P, text, amt):   # not in the contacts: ask for their number instead of giving up
+    s.update(state="ASK_NUMBER", amt=amt, want=asked_name(text), pool=[], cands=[], contact=None, tries=0)
+    return t("ask_num", s["lang"], n=s["want"]) if s["want"] else t("ask_num_who", s["lang"])
+def number_step(s, P, text, low, w):
+    """Vaani asked for the mobile number of someone not in the contacts. Ten digits: UPI says whose number it is, and the
+    page shows their UPI ID before any money moves. Returns None when the answer was something else entirely."""
+    l, m = s["lang"], mobile_in(text)
+    if m:
+        want, found = s.pop("want", ""), find(P, m)              # a number already in the contacts keeps its saved name
+        if not found:
+            c, why = upi_contact(P, m)
+            if not c: s.update(state="IDLE"); return t(why, l, l=m[-4:])
+            found = [c]
+        return resolve(s, P, found, s["amt"], num=True, asked=want)
+    d = re.sub(r"\D", "", low)
+    if yes_no(w)[1] and not d: reset_flow(s); s.pop("want", None); return t("cancelled", l)
+    if not d and (sends(low) or has(low, BAL + HIST + STATUS + EMERG)): s.update(state="IDLE"); s.pop("want", None); return None
+    s["tries"] = s.get("tries", 0) + 1
+    if s["tries"] > 2: reset_flow(s); s.pop("want", None); return t("cancelled", l)
+    if d: return t("ask_num_again", l, k=len(d))
+    return t("ask_num", l, n=s["want"]) if s.get("want") else t("ask_num_who", l)
 
 def payee_card(s):
     """Who Vaani is about to pay, for the page to show while she asks: the saved name, the name at the bank once UPI has
@@ -1029,9 +1109,13 @@ def step(s, P, text, conf):
     if new and len(w) <= 3:                                        # just a language name: keep the language chosen at sign-up
         return t2("lang_keep", l, lambda L: {"ln": LANG_NAME[l][LI[L]]})
     if has(low, SCAM): reset_flow(s); return t("scam", l)
-    if has(low, CANCEL): reset_flow(s); return t("cancelled", l)
+    if has(low, CANCEL): reset_flow(s); s.pop("want", None); return t("cancelled", l)
     if has(low, REPEAT) and s["last"]: return s["last"]
     st = s["state"]
+    if st == "ASK_NUMBER":
+        r = number_step(s, P, text, low, w)
+        if r is not None: return r
+        st = s["state"]
     if st == "PIN":
         a = amount(low)
         if a and a != s["amt"] and not re.fullmatch(r"[\d\s,]+", low.strip()):   # a bare number could be a spoken PIN
@@ -1070,7 +1154,7 @@ def step(s, P, text, conf):
     sending = sends(low)
     if s["menu"] and not (sending or has(low, BAL + HIST)):       # numbered menu after repeated noise
         s["menu"] = False
-        if w & ORD[0]: s["show"] = "balance"; return t("bal", l, acct=my_balance(P)["label"], a=f"{my_balance(P)['balance']:,}")
+        if w & ORD[0]: s["show"] = "balance"; return bal_say(P, l)
         if w & ORD[1]: s["state"] = "ASK_PAYEE"; return t("askpayee", l)
         if w & ORD[2]: s["show"] = "history"; return history(P, l)
     s["menu"] = False
@@ -1084,10 +1168,10 @@ def step(s, P, text, conf):
         found = find(P, text)
         if not found and mobile_in(text): return payee_step(s, P, text, amount(low))
         if not found:
-            if re.search(r"\bto\b|kku|ക്ക്|inu|ന്|\bko\b|को", low) or qtok(text) or name_words(text): return t(nf(P), l)
+            if re.search(r"\bto\b|kku|ക്ക്|inu|ന്|\bko\b|को", low) or qtok(text) or name_words(text): return ask_number(s, P, text, amount(low))
             s.update(state="ASK_PAYEE", amt=amount(low)); return t("askpayee", l)
         return resolve(s, P, found, amount(low), num=bool(mobile_in(text)))
-    if has(low, BAL): b = my_balance(P); s["show"] = "balance"; return t("bal", l, acct=b["label"], a=f"{b['balance']:,}")
+    if has(low, BAL): s["show"] = "balance"; return bal_say(P, l)
     if has(low, ADDC): s["show"] = "contacts"; return t("addc", l)
     if has(low, FIND):
         found = find(P, text)
@@ -1129,7 +1213,7 @@ init()   # here, once everything the contacts need (sound-keys) is defined
 class Mob(BaseModel): mobile: str
 class Verify(BaseModel): mobile: str; otp: str
 class Reg(BaseModel):
-    name: str; lang: str = "en"; speak: str = "mixed"; rate: float = 1.0; primary_account: str; pin: str; emerg_name: Optional[str] = None; emerg_mobile: Optional[str] = None
+    name: str; lang: str = "en"; speak: str = "mixed"; rate: float = 1.0; primary_account: str; pin: str = ""; emerg_name: Optional[str] = None; emerg_mobile: Optional[str] = None
 class Settings(BaseModel): lang: Optional[str] = None; speak: Optional[str] = None; rate: Optional[float] = None
 class Say(BaseModel): text: str; lang: str = "en"; rate: float = 1.0
 class Turn(BaseModel): text: str = ""; confidence: float = 1.0; start: bool = False; first: bool = False
@@ -1144,7 +1228,7 @@ class PkPay(BaseModel): pending_id: str; ticket: str; id: str; client_data: str;
 def who(tok, need_profile=True):
     u = token_mobile(tok)
     if not u: raise HTTPException(401, "Please log in again.")
-    ensure_accounts(u)                                     # this server copy may not have made this number's demo accounts yet
+    if RAIL.money_in_vaani: ensure_accounts(u)             # this server copy may not have made this number's test accounts yet
     with closing(db()) as c: p = c.execute("select * from profiles where mobile=?", (u,)).fetchone()
     if need_profile and not p: raise HTTPException(403, "Please finish registration first.")
     return u, (dict(p) if p else None)
@@ -1153,7 +1237,17 @@ def sess(P):
     if not s: s = S[P["id"]] = new_sess(P)
     return s
 def accts(mobile):
-    with closing(db()) as c: return [{"id": r["id"], "label": r["label"], "masked": mask(r["acct_no"]), "balance": r["balance"]} for r in c.execute("select * from accounts where owner_mobile=? order by id", (mobile,))]
+    """The accounts this mobile can pay from, as the payer's bank lists them (PayerBank.accounts). A real bank's accounts
+    are also noted in Vaani's accounts table, without a balance (the bank keeps that), so payments can refer to them."""
+    got = bank().accounts(mobile)
+    if not RAIL.money_in_vaani and got:
+        with closing(db()) as c:
+            c.execute("begin immediate")
+            for a in got:
+                c.execute("""insert into accounts(id,kind,owner_mobile,holder,label,acct_no,balance,active) values(?,?,?,?,?,?,null,1)
+                    on conflict(id) do update set label=excluded.label""", (a.ref, "bank", mobile, "", a.label, f"{mobile}:{a.ref}:{a.masked}"))
+            c.execute("commit")
+    return [{"id": a.ref, "label": a.label, "masked": a.masked, "balance": a.balance, "bank": a.bank} for a in got]
 def out(s, P, msg, **extra):
     en = EN_OF.get(msg) or (s.get("last_en") if msg == s.get("last") else None)   # "repeat" says the last reply again
     s["last"], s["last_en"] = msg, en; b = my_balance(P)
@@ -1176,26 +1270,28 @@ async def carry_state(request: Request, call_next):   # load the state the brows
         if st and path != "/api/reset": import_state(st)
         return await call_next(request)
 @app.post("/api/auth/otp")
-def otp(b: Mob):
+def send_otp(b: Mob):
+    """Sends the sign-in code (otp.py). In the demo no SMS goes out, and the answer carries the code for the page to show."""
     if not valid_mobile(b.mobile): raise HTTPException(400, "Please enter a 10-digit mobile number.")
-    ensure_accounts(b.mobile)
-    return {"sent": True, "note": "TEST MODE: no SMS is sent. The demo code is 1234."}
+    sent = OTP_SENDER.send(b.mobile)
+    note = f"Demo: no SMS is sent. The code is {sent.demo_code}." if sent.demo_code else f"A code was sent by SMS to {sent.to}."
+    return {"sent": True, "to": sent.to, "demo_code": sent.demo_code, "note": note, **OTP_SENDER.describe()}
 @app.post("/api/auth/verify")
 def verify(b: Verify):
-    if not valid_mobile(b.mobile) or b.otp != OTP:
+    if not valid_mobile(b.mobile) or not OTP_SENDER.check(b.mobile, b.otp):
         with closing(db()) as c: audit(c, None, "otp_fail", b.mobile)
-        raise HTTPException(400, "That code is not correct. The demo code is 1234.")
-    ensure_accounts(b.mobile)
+        raise HTTPException(400, "That code is not correct." + (f" The demo code is {otp.DemoOtp.CODE}." if not OTP_SENDER.real_sms else ""))
     tok = make_token(b.mobile)
     with closing(db()) as c: p = c.execute("select name,lang,speak,rate from profiles where mobile=?", (b.mobile,)).fetchone()
     return {"token": tok, "registered": bool(p), "name": p["name"] if p else (DEMO[b.mobile][0] if b.mobile in DEMO else ""),
-            "lang": p["lang"] if p else None, "speak": p["speak"] if p else None, "rate": p["rate"] if p else None, "accounts": accts(b.mobile),
+            "lang": p["lang"] if p else None, "speak": p["speak"] if p else None, "rate": p["rate"] if p else None, "accounts": accts(b.mobile), "pin_at_bank": RAIL.pin_at_bank,
             "bio": bool(p) and has_passkey(b.mobile), "carry": export_state(b.mobile)}
 @app.post("/api/profile/register")
 def register(b: Reg, x_token: str = Header(None)):
     mob, p = who(x_token, need_profile=False)
     if p: raise HTTPException(409, "Already registered. Please log in.")
-    if not re.fullmatch(r"\d{4}", b.pin): raise HTTPException(400, "PIN must be 4 digits.")
+    if RAIL.pin_at_bank: b.pin = secrets.token_hex(16)        # the bank keeps the UPI PIN: Vaani stores none of its own
+    elif not re.fullmatch(r"\d{4}", b.pin): raise HTTPException(400, "PIN must be 4 digits.")
     if b.lang not in LANGS or b.speak not in LANGS + ("mixed",) or not b.name.strip(): raise HTTPException(400, "Name and languages are required.")
     if b.primary_account not in [a["id"] for a in accts(mob)]: raise HTTPException(400, "Choose one of your demo accounts.")
     rate = min(1.6, max(0.6, b.rate)); salt, pid = os.urandom(16), uuid.uuid4().hex
@@ -1225,7 +1321,8 @@ def search(q: str, x_token: str = Header(None)):
         ct, why = upi_contact(P, m)
         if ct: f = [ct]
         elif why == "upi_down": raise HTTPException(503, t(why, "en"))
-    return {"count": len(f), "results": [{"id": c["id"], "name": c["name"], "category": c["category"], "city": c["city"], "mine": c["mine"],
+    def vpa(c): hit = PAYEES.get(c["mobile"]); return hit[1].vpa if hit and hit[1] else ""
+    return {"count": len(f), "results": [{"id": c["id"], "name": c["name"], "category": c["category"], "city": c["city"], "mine": c["mine"], "vpa": vpa(c),
                                           "where": c["city"] or ("on UPI" if c["category"] == UPI_CAT else "phone contact"), "last4": c["mobile"][-4:]} for c in f[:8]]}
 @app.get("/api/contacts/mine")
 def list_mine(x_token: str = Header(None)):

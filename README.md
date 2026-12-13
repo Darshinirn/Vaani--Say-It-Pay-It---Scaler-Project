@@ -137,7 +137,19 @@ the big button). Many ways of saying yes and no are understood, in English, Mala
    answer: on success, a debit and a credit in one transaction (two ledger entries) with the **12-digit UPI reference number**.
    A repeated request never debits twice; a payment the bank has not answered yet is asked about, never sent again.
    Only then does Vaani announce success, the last four digits of the reference, and the new balance.
-Limits: Rs 5,000 per payment, Rs 10,000 per day. Scam words (KYC, police, OTP, arrest, blocked) stop the flow.
+Limits: Rs 5,000 per payment, Rs 10,000 per day.
+
+**Scams stop everything.** Vaani listens for the three kinds of UPI fraud that elderly people are most often talked into, in
+English, Hinglish, Manglish, Hindi and Malayalam. It cancels any payment waiting for a PIN, says why it is a fraud, and gives
+the cyber crime helpline, 1930:
+
+| Kind | What the person might say | What Vaani explains |
+|---|---|---|
+| Fake police | "CBI said I am under digital arrest", "courier mein drugs mile", "പോലീസ് വിളിച്ചു" | Police, CBI and customs never ask for money on a call; there is no digital arrest |
+| Prize or refund | "I won a lottery", "PIN daalo, refund milega", "ലോട്ടറി അടിച്ചു", "double your money", task jobs | You never need a PIN or a payment to receive money |
+| Fake bank | "KYC block ho gaya", "OTP", "Aadhaar link karo", "बिजली कट जाएगी", "install AnyDesk" | Banks never ask for KYC, an OTP or a PIN on a call, or for an app to be installed |
+
+Everyday payments are left alone: gifts, electricity bills, insurance premiums and the name Jeet do not set it off.
 Amounts can be digits, English words ("twelve hundred") Malayalam/Manglish words ("ആയിരത്തി അഞ്ഞൂറ്", "aayirathi anjnooru")
 or Hindi/Hinglish words ("पांच सौ", "paanch sau", "ढाई सौ" = 250, "डेढ़ हज़ार" = 1500). "bhej do" and "ek baar" are not read as amounts.
 If an amount is unclear, Vaani asks instead of guessing.
@@ -272,7 +284,7 @@ Model names can change over time: change the variables, not the code.
 
 ## Tests
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q      # 128 tests
+pip install -r requirements-dev.txt && python -m pytest -q      # 130 tests
 ```
 They cover the 14 acceptance scenarios (sign-up, login, balance from the database, contact search, the Rs 412 transfer, both balances,
 history, insufficient balance, wrong PIN and lockout, ambiguous recipient, cancellation, no double debit, manual fallback),

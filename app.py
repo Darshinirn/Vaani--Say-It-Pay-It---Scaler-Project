@@ -365,7 +365,12 @@ M = {
  "badamt": ("The amount must be more than zero.", "തുക പൂജ്യത്തിൽ കൂടുതലായിരിക്കണം."),
  "noacct": ("I could not find your primary account.", "നിങ്ങളുടെ പ്രധാന അക്കൗണ്ട് കണ്ടെത്താനായില്ല."),
  "missing": ("I could not find that payment request.", "ആ പേയ്മെന്റ് അഭ്യർത്ഥന കണ്ടെത്താനായില്ല."),
- "scam": ("This may be a fraud. I have stopped. Please talk to a family member before paying anyone.", "ഇത് തട്ടിപ്പാകാം. ഞാൻ നിർത്തി. പണം നൽകും മുമ്പ് വീട്ടിലുള്ളവരോട് സംസാരിക്കൂ."),
+ "scam_police": ("Stop. This sounds like a fraud. Police, CBI and customs never ask for money on a call, and there is no such thing as a digital arrest. I have stopped, and no money was sent. Please talk to a family member. If you already paid someone, call 1930, the cyber crime helpline.",
+                 "ശ്രദ്ധിക്കൂ, ഇത് തട്ടിപ്പാകാം. പോലീസോ സിബിഐയോ കസ്റ്റംസോ ഫോണിൽ പണം ചോദിക്കില്ല. ഡിജിറ്റൽ അറസ്റ്റ് എന്നൊന്നില്ല. ഞാൻ നിർത്തി, പണമൊന്നും അയച്ചിട്ടില്ല. വീട്ടിലുള്ളവരോട് സംസാരിക്കൂ. പണം ഇതിനകം നൽകിയെങ്കിൽ സൈബർ ക്രൈം ഹെൽപ്ലൈൻ 1930-ൽ വിളിക്കൂ."),
+ "scam_prize": ("Stop. This sounds like a fraud. You never need your PIN, or to pay anything, to receive money. A prize, refund or job that asks for money first is a fraud. I have stopped, and no money was sent. Please talk to a family member. If you already paid someone, call 1930, the cyber crime helpline.",
+                "ശ്രദ്ധിക്കൂ, ഇത് തട്ടിപ്പാകാം. പണം കിട്ടാൻ പിൻ നൽകുകയോ പണം അടയ്ക്കുകയോ വേണ്ട. സമ്മാനത്തിനോ റീഫണ്ടിനോ ജോലിക്കോ ആദ്യം പണം ചോദിച്ചാൽ അത് തട്ടിപ്പാണ്. ഞാൻ നിർത്തി, പണമൊന്നും അയച്ചിട്ടില്ല. വീട്ടിലുള്ളവരോട് സംസാരിക്കൂ. പണം ഇതിനകം നൽകിയെങ്കിൽ സൈബർ ക്രൈം ഹെൽപ്ലൈൻ 1930-ൽ വിളിക്കൂ."),
+ "scam_bank": ("Stop. This sounds like a fraud. Your bank never asks for KYC, an OTP or your PIN on a call, and never asks you to install an app. I have stopped, and no money was sent. Please talk to a family member. If you already paid someone, call 1930, the cyber crime helpline.",
+               "ശ്രദ്ധിക്കൂ, ഇത് തട്ടിപ്പാകാം. ബാങ്ക് ഫോണിൽ കെവൈസിയോ ഒടിപിയോ പിന്നോ ചോദിക്കില്ല, ഒരു ആപ്പും ഇൻസ്റ്റാൾ ചെയ്യാൻ പറയില്ല. ഞാൻ നിർത്തി, പണമൊന്നും അയച്ചിട്ടില്ല. വീട്ടിലുള്ളവരോട് സംസാരിക്കൂ. പണം ഇതിനകം നൽകിയെങ്കിൽ സൈബർ ക്രൈം ഹെൽപ്ലൈൻ 1930-ൽ വിളിക്കൂ."),
  "hist": ("Your last payments: {i}.", "അവസാന ഇടപാടുകൾ: {i}."),
  "nohist": ("You have no payments yet.", "ഇതുവരെ ഇടപാടുകളൊന്നുമില്ല."),
  "status": ("Your last payment: {a} rupees to {n}, {s}.", "അവസാന പേയ്മെന്റ്: {n}-ന് {a} രൂപ, {s}."),
@@ -426,7 +431,9 @@ HI = {
  "badamt": "रकम शून्य से ज़्यादा होनी चाहिए।",
  "noacct": "आपका मुख्य अकाउंट नहीं मिला।",
  "missing": "वह पेमेंट रिक्वेस्ट नहीं मिली।",
- "scam": "यह धोखाधड़ी हो सकती है। मैंने रोक दिया है। किसी को भी पैसे देने से पहले घर के किसी सदस्य से बात कीजिए।",
+ "scam_police": "रुकिए, यह धोखाधड़ी हो सकती है। पुलिस, सीबीआई या कस्टम कभी फ़ोन पर पैसे नहीं माँगते, और डिजिटल अरेस्ट जैसा कुछ नहीं होता। मैंने रोक दिया है, कोई पैसा नहीं भेजा गया। घर के किसी सदस्य से बात कीजिए। अगर पैसे दे चुके हैं, तो साइबर क्राइम हेल्पलाइन 1930 पर कॉल कीजिए।",
+ "scam_prize": "रुकिए, यह धोखाधड़ी हो सकती है। पैसे पाने के लिए कभी पिन डालना या पैसे भरना नहीं पड़ता। इनाम, रिफंड या नौकरी के लिए पहले पैसे माँगे जाएँ, तो वह धोखा है। मैंने रोक दिया है, कोई पैसा नहीं भेजा गया। घर के किसी सदस्य से बात कीजिए। अगर पैसे दे चुके हैं, तो साइबर क्राइम हेल्पलाइन 1930 पर कॉल कीजिए।",
+ "scam_bank": "रुकिए, यह धोखाधड़ी हो सकती है। बैंक कभी फ़ोन पर केवाईसी, ओटीपी या पिन नहीं माँगता, और कोई ऐप डालने को नहीं कहता। मैंने रोक दिया है, कोई पैसा नहीं भेजा गया। घर के किसी सदस्य से बात कीजिए। अगर पैसे दे चुके हैं, तो साइबर क्राइम हेल्पलाइन 1930 पर कॉल कीजिए।",
  "hist": "आपके पिछले पेमेंट: {i}।",
  "nohist": "अभी तक कोई पेमेंट नहीं हुआ है।",
  "status": "आपका पिछला पेमेंट: {n} को {a} रुपये, {s}।",
@@ -493,7 +500,38 @@ def toks(x): return re.findall(f"[\\w\u0d00-\u0d7f{DV}]+", x.lower())
 def has(x, words): return any(w in x for w in words)
 def sends(x): return has(x, SEND) or re.search(r"\bpay\b", x) is not None    # "pay" as a word, not "payment"
 # Malayalam-script entries include English words as Chrome writes them when it listens in Malayalam ("സെൻഡ്" = send).
-SCAM = ["kyc", "police", "arrest", "otp", "blocked", "പോലീസ്", "ഒടിപി", "ഓടിപി", "അറസ്റ്റ്", "കെവൈസി", "ബ്ലോക്ക്"]
+# Scams, in the words people repeat after a fraudster's call: (English, Hinglish and Manglish as a regex of whole words,
+# Malayalam and Hindi as parts of words). Three kinds, each with its own warning that says why it is a fraud:
+# police (fake police, CBI, customs, courier, "digital arrest"), prize (lottery, refund, cashback, a PIN "to receive money",
+# doubling money, task jobs) and bank (KYC, OTP, blocked account or SIM, Aadhaar or PAN, power cut, screen-sharing apps).
+# Gifts, electricity bills and the word "jeet" (also a name) are left alone: people pay those every day.
+SCAM_KINDS = {
+ "police": (r"police\w*|polis|arrest\w*|c\.?b\.?i|customs|courier|parcel|narcotics?|warrant|giraftar\w*|girftar\w*|money laundering",
+            ["പോലീസ്", "പൊലീസ്", "അറസ്റ്റ്", "സിബിഐ", "കസ്റ്റംസ്", "കൊറിയർ", "പാഴ്സൽ", "പാർസൽ", "മയക്കുമരുന്ന്"]
+            + dv("पुलिस|गिरफ्तार|अरेस्ट|सीबीआई|कस्टम्स|कस्टम विभाग|कस्टम अधिकारी|कूरियर|कुरियर|पार्सल|वारंट|मनी लॉन्ड्रिंग")),
+ "prize": (r"lottery|lotteries|lotto|prize|lucky draw|bumper|jackpot|kbc|crorepati|inaam|inam|winner|won(?!['’])|refund|cash ?back"
+           r"|reward points?|double (?:your |the |my )?money|(?:money|paise?|paisa|amount) double|invest(?:ment|ments|ing|ed)?|crypto|bitcoin|trading"
+           r"|part[ -]?time job|work from home|online task"
+           r"|(?:receive|recieve|get)\b[^.]{0,40}\b(?:pin|qr|scan)|(?:pin|qr|scan)\b[^.]{0,40}\b(?:receive|recieve)"
+           r"|paise? (?:lene|paane|pane) ke liye|pin (?:dalo|daalo|daliye|batao|bataiye)",
+           ["ലോട്ടറി", "ബമ്പർ", "ലക്കി ഡ്രോ", "സമ്മാനത്തുക", "റീഫണ്ട്", "ക്യാഷ്ബാക്ക്", "ഇരട്ടിയാക്ക", "ഇൻവെസ്റ്റ്", "നിക്ഷേപ",
+            "ക്രിപ്റ്റോ", "ട്രേഡിംഗ്", "പാർട്ട് ടൈം", "പണം കിട്ടാൻ", "പൈസ കിട്ടാൻ"]
+           + dv("लॉटरी|लाटरी|इनाम|ईनाम|पुरस्कार|लकी ड्रॉ|केबीसी|करोड़पति|जैकपॉट|रिफंड|कैशबैक|पैसे डबल|पैसा डबल|डबल कर|इन्वेस्ट|निवेश|क्रिप्टो"
+                "|ट्रेडिंग|पार्ट टाइम|वर्क फ्रॉम होम|पैसे पाने के लिए|पैसे लेने के लिए|पिन डालो|पिन डालिए|पिन बताओ|पिन बताइए")),
+ "bank": (r"kyc|k\.? ?y\.? ?c|otp|o\.? ?t\.? ?p|blocked|block (?:ho|kar)\w*|band ho (?:jayega|jaega|gaya)|account (?:band|suspend\w*|frozen|freez\w*)"
+          r"|suspended|sim (?:card )?(?:block\w*|band|deactivat\w*)|aadhaa?r|pan card|customer care|helpline|any ?desk|team ?viewer"
+          r"|quick ?support|screen ?shar\w*|remote (?:app|access)|apk|electricity (?:bill )?(?:cut|disconnect\w*)"
+          r"|(?:bijli|light|power|current) (?:kat|cut|katne|pokum|povum)\w*|disconnect\w*|fuse oor\w*"
+          r"|bank (?:se |ka |wale |waale )?(?:call|phone|fon)\w*|call(?:ed)? from (?:the |my )?bank"
+          r"|bank (?:manager|officer|employee|staff) (?:called|said|asked|bola|ne bola)",
+          ["ഒടിപി", "ഓടിപി", "കെവൈസി", "ബ്ലോക്ക്", "ആധാർ", "പാൻ കാർഡ്", "കസ്റ്റമർ കെയർ", "ഹെൽപ്ലൈൻ", "ഹെൽപ് ലൈൻ", "എനിഡെസ്ക്",
+           "ആനിഡെസ്ക്", "എനി ഡെസ്ക്", "സ്ക്രീൻ ഷെയർ", "കറന്റ് കട്ട്", "ഫ്യൂസ് ഊര", "ബാങ്കിൽ നിന്ന് വിളി", "ബാങ്കിൽ നിന്ന് കോൾ"]
+          + dv("ओटीपी|केवाईसी|ब्लॉक|खाता बंद|अकाउंट बंद|सिम बंद|आधार|पैन कार्ड|कस्टमर केयर|हेल्पलाइन|एनीडेस्क|एनी डेस्क|टीमव्यूअर|स्क्रीन शेयर"
+               "|बिजली कट|बिजली काट|कनेक्शन कट|बैंक से कॉल|बैंक से फोन|बैंक का कॉल|बैंक का फोन|बैंक वालों का|बैंक मैनेजर")),
+}
+SCAM_KINDS = {k: (re.compile(rf"\b(?:{lat})\b"), nat) for k, (lat, nat) in SCAM_KINDS.items()}
+def scam_kind(low):   # "police", "prize", "bank" or None; police first, so "digital arrest" is not read as a bank scam
+    return next((k for k, (lat, nat) in SCAM_KINDS.items() if lat.search(low) or has(low, nat)), None)
 CANCEL = ["cancel", "stop", "go back", "നിർത്ത", "റദ്ദ്", "റദ്ദാക്ക", "തിരികെ", "ക്യാൻസൽ", "കാൻസൽ", "സ്റ്റോപ്പ്"]
 REPEAT = ["repeat", "again", "onnoode", "വീണ്ടും", "ഒന്നുകൂടി"]
 BAL = ["balance", "paisa", "ബാലൻസ്", "ബാലന്‍സ്", "പൈസ"]
@@ -515,7 +553,6 @@ NO = {"no", "nope", "nah", "not", "don", "dont", "wrong", "nahi", "alla", "illa"
 ORD = [{"1", "one", "onnu", "ഒന്ന്"}, {"2", "two", "randu", "രണ്ട്"}, {"3", "three", "moonnu", "മൂന്ന്"}]
 # Hindi and Hinglish: Devanagari as Chrome writes it when it listens in Hindi (English words too: "बैलेंस" = balance,
 # "सेंड" = send), and Hindi heard or typed in Latin letters ("mera balance kitna hai", "Priya ko 500 bhejo").
-SCAM += dv("पुलिस|ओटीपी|गिरफ्तार|केवाईसी|ब्लॉक|giraftar")
 CANCEL += dv("कैंसल|कैंसिल|रद्द|रुको|रुकिए|रहने दो|बंद करो|स्टॉप|ruko|rukiye|radd|rehne do|rahne do|band karo")
 REPEAT += dv("फिर से बोल|फिर से बता|दोबारा बोल|दोबारा बता|दुबारा बोल|क्या कहा|phir se bol|phir se bata|fir se bol|dobara bol|dobara bata|kya kaha")
 BAL += dv("बैलेंस|बेलेंस|बैलेन्स|कितने पैसे|कितना पैसा|खाते में कितना|शेष राशि|kitne paise|kitna paisa|khate mein kitna")
@@ -1108,7 +1145,7 @@ def step(s, P, text, conf):
         return t("lang_" + new, P["lang"])
     if new and len(w) <= 3:                                        # just a language name: keep the language chosen at sign-up
         return t2("lang_keep", l, lambda L: {"ln": LANG_NAME[l][LI[L]]})
-    if has(low, SCAM): reset_flow(s); return t("scam", l)
+    if (k := scam_kind(low)): reset_flow(s); return t("scam_" + k, l)
     if has(low, CANCEL): reset_flow(s); s.pop("want", None); return t("cancelled", l)
     if has(low, REPEAT) and s["last"]: return s["last"]
     st = s["state"]

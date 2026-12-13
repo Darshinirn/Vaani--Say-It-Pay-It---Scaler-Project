@@ -22,7 +22,7 @@ Live demo: https://vaani-say-it-pay-it.vercel.app
 | Server | Python 3.11+ | FastAPI, Pydantic, SQLite (standard library), httpx (Cashfree, OpenAI), cryptography (fingerprint signatures) |
 | Page | JavaScript, HTML, CSS | One file, `static/index.html`: no framework, no build step. Web Speech API (listening and speaking), Web Audio and AudioWorklet (recording), WebAuthn (fingerprint or face), Contact Picker API (phone contacts) |
 | Voice check | JavaScript, plus an ONNX model | `static/voice/voiceid.js`, ONNX Runtime Web 1.31 (WebAssembly), WeSpeaker ResNet34 speaker model |
-| Tests | Python | pytest with FastAPI's TestClient: 128 tests in `test_flow.py` |
+| Tests | Python | pytest with FastAPI's TestClient: 130 tests in `test_flow.py` |
 
 **Spoken languages.** A user has two settings:
 - `lang`: the language Vaani replies in. One of `en`, `ml` (Malayalam) or `hi` (Hindi).
@@ -39,7 +39,7 @@ the speaker model and its runtime are files in `static/voice/`.
 ```bash
 pip install -r requirements-dev.txt
 python -m uvicorn app:app --port 8000        # http://localhost:8000
-python -m pytest -q                          # 128 tests, about 30 s
+python -m pytest -q                          # 130 tests, about 30 s
 docker compose up                            # or one container, port 8000
 vercel deploy --prod                         # Vercel: set VAANI_SECRET first (below)
 ```
@@ -89,7 +89,7 @@ and names), UPI lookups, payment engine, conversation (`step`), passkeys, endpoi
 
 The text is normalised first. Malayalam and Devanagari spellings that can be typed two ways become one form, and names
 are compared by a phonetic key (`pkey`), so "Priya", "പ്രിയ" and "प्रिया" match. Then word lists decide the intent: balance,
-send, history, status, help, cancel, a language change, or scam words ("KYC", "police", "OTP"). Scam words stop everything
+send, history, status, help, cancel, a language change, or scam words (`SCAM_KINDS`: fake police, prize or refund, fake bank; each has its own warning). Scam words stop everything
 and give a warning.
 
 The conversation is a small state machine. Its state is kept per user and travels with each request (see "State on Vercel"):

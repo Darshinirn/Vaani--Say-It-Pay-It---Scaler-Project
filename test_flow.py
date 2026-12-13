@@ -91,6 +91,29 @@ def test_amount_correction_reprepares():
 def test_scam_phrase_cancels_pending():
     h = login(); pend = start_pay(h); r = say(h, "police told me my account is blocked")
     assert "fraud" in r["say"] and pay(h, pend, "2468")["result"] == "cancelled" and me(h)["balance"] == 12450
+# What people repeat after a fraudster's call, in English, Hinglish, Hindi and Malayalam: kind of scam -> phrases.
+SCAMS = {"police": ["CBI officer said I am under digital arrest", "Mera KYC block ho gaya, police ka call aaya",
+                    "मुझे डिजिटल अरेस्ट किया गया है, पुलिस वाले पैसे माँग रहे हैं", "പോലീസ് വിളിച്ചു, അറസ്റ്റ് ചെയ്യുമെന്ന് പറഞ്ഞു"],
+         "prize": ["Enter PIN to receive the refund", "KBC lucky draw mein inaam laga hai", "मेरी लॉटरी लगी है, 2000 रुपये भेजने हैं",
+                   "ലോട്ടറി അടിച്ചു, 5000 അയക്കണം", "double your money in 10 days"],
+         "bank": ["Aadhaar link nahi hua, account band ho jayega", "install AnyDesk said customer care", "बिजली कट जाएगी, 500 भेजो",
+                  "ബാങ്കിൽ നിന്ന് വിളിച്ചു, ഒടിപി ചോദിച്ചു", "my OTP is 4 5 6 7"]}
+WHY = {"police": "digital arrest", "prize": "to receive money", "bank": "install an app"}
+def test_each_kind_of_scam_is_stopped_with_its_own_reason():
+    h = login(); hm = login(lang="ml", mob="9000000002")
+    for kind, phrases in SCAMS.items():
+        for x in phrases:
+            pend = start_pay(h); r = say(h, x)
+            assert "fraud" in r["say"] and WHY[kind] in r["say"] and "1930" in r["say"], (kind, x, r["say"])
+            assert pay(h, pend, "2468")["result"] == "cancelled", x
+        r = say(hm, phrases[-1]); assert "തട്ടിപ്പ" in r["say"] and "1930" in r["say"] and WHY[kind] in r["say_en"], (kind, r)
+    assert me(h)["balance"] == 12450
+def test_everyday_payments_are_not_called_scams():
+    for x in ["Send gift money 1000 to my grandson", "Pay electricity bill 300 to Ramesh", "Jeet ko 200 bhejo", "I won't pay that",
+              "insurance policy premium 2000 to LIC agent", "send 500 from my bank account to Priya", "അമ്മയ്ക്ക് 500 അയക്കൂ",
+              "പേരക്കുട്ടിക്ക് സമ്മാനമായി 500 അയക്കൂ", "अम्मा को 500 भेजो", "Gopal ko 500 rupaye bhejo", "CBI investigation report padho"]:
+        k = vaani.scam_kind(vaani.join_numbers(vaani.mlfix(x)).lower())
+        assert k is None or (x.startswith("CBI") and k == "police"), (x, k)
 def test_expired_request():
     h = login(); vaani.EXPIRY = -1; r = say(h, "send 412 to Ashok Kumar"); r = say(h, "yes"); pend = r["pending"]["id"]
     assert "expired" in pay(h, pend, "2468")["say"] and me(h)["balance"] == 12450

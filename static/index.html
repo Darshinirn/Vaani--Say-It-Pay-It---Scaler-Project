@@ -382,6 +382,7 @@ const P={ // spoken prompts: [English, Malayalam, Hindi]. English is used until 
  vl_test_yes:["That is your voice.","ഇത് നിങ്ങളുടെ ശബ്ദമാണ്.","यह आपकी आवाज़ है।"],
  vl_test_no:["That does not sound like your voice.","ഇത് നിങ്ങളുടെ ശബ്ദമായി തോന്നുന്നില്ല.","यह आपकी आवाज़ नहीं लगती।"],
  wake_lock:["Say “Hey Vaani”: only your voice","“ഹേ വാണി” എന്ന് പറയൂ: നിങ്ങളുടെ ശബ്ദം മാത്രം","“हे वाणी” बोलिए: सिर्फ़ आपकी आवाज़"],
+ wake_tap:["Tap anywhere to start “Hey Vaani”","“ഹേ വാണി” തുടങ്ങാൻ എവിടെയെങ്കിലും തൊടൂ","“हे वाणी” शुरू करने के लिए कहीं भी छुएँ"],
  wake_paused:["Hands-free paused: tap the mic","ഹാൻഡ്സ്-ഫ്രീ നിർത്തി: മൈക്ക് അമർത്തൂ","हैंड्स-फ़्री रुका: माइक दबाइए"]};
 const LI={en:0,ml:1,hi:2};const tx=k=>P[k][LI[U.lang]]||P[k][0];
 /* The language choice: one language, or a mix with English. Manglish speakers hear Malayalam, Hinglish speakers hear Hindi. */
@@ -449,7 +450,8 @@ function pickVoice(lang){const want=lang==="ml"||lang==="hi"?lang:"en",exact=wan
 /* Malayalam replies need a Malayalam voice: Edge (laptop) and Chrome (Android) have natural ones and are used automatically.
    A browser without one shows the Malayalam reply and says its English twin (alt) in a natural English voice. */
 const ALT_EN={};Object.values(P).forEach(([en,ml,hi])=>{ALT_EN[ml]=en;if(hi)ALT_EN[hi]=en});   // spoken prompts: Malayalam or Hindi -> English
-async function speak(...a){const w=!!WRR;if(w)stopWake();try{return await speak0(...a)}finally{if(w&&!ACTIVE)startWake()}}   // "Hey Vaani" never hears Vaani itself
+let TALKING=0;   // Vaani is speaking: the wake listener waits
+async function speak(...a){const w=!!WRR;if(w)stopWake();TALKING++;try{return await speak0(...a)}finally{TALKING--;if(w&&!ACTIVE)startWake()}}   // "Hey Vaani" never hears Vaani itself
 async function speak0(text,lang,rate,alt){lang=lang||U.lang;rate=rate||U.rate;stopAudio();mode("speak");if(!VOICES.length)loadVoices();
  const noLocal=(lang==="ml"||lang==="hi")&&!hasVoice(lang);
  if(noLocal&&ENG.tts){try{const r=await fetch("/api/tts",{method:"POST",headers:{"Content-Type":"application/json","x-token":TOK},body:JSON.stringify({text,lang,rate})});
@@ -513,7 +515,7 @@ function hush(){LID++;FINISH=null;try{SRR&&SRR.abort()}catch(e){}SRR=null}   // 
 /* ---------- "Hey Vaani": hands-free on the home screen ----------
    While nobody is talking to Vaani, the browser listens for its name. "Hey Vaani" starts a conversation, and
    "Hey Vaani, what is my balance" in one breath goes straight to the answer. It never listens while Vaani speaks. */
-let WAKE=store.get("vaani_wake")!=="off",WRR=null,WID=0,SAID=0,VIEWN=0;
+let WAKE=store.get("vaani_wake")!=="off",WRR=null,WID=0,SAID=0,VIEWN=0,WNEED=false,WLOCK=null;   // WNEED: the browser wants a touch before it listens again
 const WAKE_RE=/(?:^|[\s,.!?])(?:(?:hey|hi|hai|hay|hello|ok|okay|ഹേ|ഹേയ്|ഹായ്|ഹലോ|ഓക്കെ|हे|हेय|हाय|हैलो|हेलो|ओके)[\s,]*)?(?:vaani|vani|vaany|vaane|vanni|baani|bani|wani|waani|വാണി|വാണീ|വാനി|वाणी|वाणि|वानी|बानी)(?=$|[\s,.!?।])/i;
 /* ---------- "Only my voice": hands-free answers only the voice taught in Settings ----------
    The voiceprint stays on this device. On a laptop the voice is checked from the same moment the browser hears
@@ -555,8 +557,9 @@ async function wakeCheck(rest){if(!vp())return wakeUp(rest);if(vSkip()){VTRUST=t
  if(r&&r.short&&!rest){VWAKE=pcm;return wakeUp(rest)}   // a lone "Hey Vaani" is too short to judge: it is judged together with the request
  vReject(r)}
 document.addEventListener("pointerdown",()=>{if(VTAP&&VTAP.ctx&&VTAP.ctx.state!=="running")VTAP.ctx.resume().catch(()=>{})},true);   // browsers start audio after a first touch
-function wakeChip(){const c=$("#wake");if(!c)return;c.innerHTML=!SR?"":`<span class="dot${WAKE&&WRR?" on":""}" aria-hidden="true"></span>${esc(!WAKE?tx("wake_off"):!vp()||vSkip()?tx("wake_on"):tx("wake_lock"))}`}
-function startWake(){if(!WAKE||!SR||ACTIVE||WRR||VBUSY||!$("#talk")||$("#set").open||$("#pad").open)return;
+function wakeChip(){const c=$("#wake");if(!c)return;c.innerHTML=!SR?"":`<span class="dot${WAKE&&WRR?" on":""}" aria-hidden="true"></span>${esc(!WAKE?tx("wake_off"):WNEED?tx("wake_tap"):!vp()||vSkip()?tx("wake_on"):tx("wake_lock"))}`}
+function startWake(){if(!WAKE||!SR||ACTIVE||SRR||WRR||VBUSY||WNEED||!$("#talk")||$("#set").open||$("#pad").open)return;
+ keepAwake();
  VTRUST=false;VWAKE=null;VMORE=false;   // a new conversation: a taught voice has to be heard again
  if(vp()&&!vSkip()){if(!VCLASH)vTapOn();else voiceLib().then(V=>V.ready()).catch(()=>{})}
  const id=++WID,r=WRR=new SR();r.lang=recLang();r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
@@ -566,10 +569,16 @@ function startWake(){if(!WAKE||!SR||ACTIVE||WRR||VBUSY||!$("#talk")||$("#set").o
   const all=[...e.results].slice(skip).map(x=>x[0].transcript).join(" ").replace(/\s+/g," ").trim(),m=all.match(WAKE_RE);
   if(!m)return;if(!woke)WMATCH=now;woke=true;rest=all.slice(m.index+m[0].length).replace(/^[\s,.!?]+/,"");
   clearTimeout(t);t=setTimeout(()=>{try{r.stop()}catch(_){}},rest?WAIT:900)};   // a pause after "Hey Vaani" is answered at once
- r.onerror=e=>{if(["not-allowed","service-not-allowed"].includes(e.error))WAKE=false};
+ r.onerror=e=>{if(["not-allowed","service-not-allowed"].includes(e.error))WNEED=true};   // Android may refuse to listen without a touch: the next touch starts it again
  r.onend=()=>{clearTimeout(t);if(WRR===r)WRR=null;wakeChip();if(id!==WID)return;if(woke)return wakeCheck(rest);
   setTimeout(startWake,400)};   // the browser ends listening now and then: start again
- try{r.start()}catch(_){WRR=null}wakeChip()}
+ try{r.start()}catch(_){if(WRR===r)WRR=null;setTimeout(()=>{if(id===WID)startWake()},1000)}wakeChip()}
+/* Keep "Hey Vaani" listening while the app is open: a touch after the browser refused, coming back to the app, and a check
+   every few seconds restart it; the screen is kept on while hands-free is on. A web app cannot listen with the screen off. */
+async function keepAwake(){try{if(!WLOCK&&!document.hidden&&navigator.wakeLock){WLOCK="asking";const l=await navigator.wakeLock.request("screen");WLOCK=l;l.addEventListener("release",()=>{if(WLOCK===l)WLOCK=null})}}catch(e){WLOCK=null}}
+document.addEventListener("pointerdown",()=>{if(WNEED){WNEED=false;wakeChip();setTimeout(startWake,50)}},true);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)setTimeout(startWake,300)});
+setInterval(()=>{if(!document.hidden&&!TALKING&&!(window.speechSynthesis&&speechSynthesis.speaking)&&!(AUDIO&&!AUDIO.paused))startWake()},3000);
 function stopWake(){WID++;const r=WRR;WRR=null;try{r&&r.abort()}catch(_){}wakeChip()}
 function chime(){try{const C=window.AudioContext||window.webkitAudioContext,c=new C(),o=c.createOscillator(),g=c.createGain();
  o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.15);setTimeout(()=>c.close(),400)}catch(_){}}
@@ -1029,7 +1038,7 @@ function openSettings(){const d=$("#set");if(VBUSY)vStop();stopAll();stopWake();
   catch(e){if(e.status===401||e.status===403){d.close();return relogin(e)}n.textContent=e.message}};
  $("#s_ckdel").onclick=()=>{store.del(CKEY);claudeUI();$("#s_cln").textContent="Removed from this phone. "+$("#s_cln").textContent};
  $("#s_sample").onclick=()=>{const c=cur();speak(P.sample[LI[c.lang]],c.lang,c.rate)};
- $("#s_save").onclick=async()=>{const c=cur();WAIT=+$("[name=s_wait]:checked").value;store.set("vaani_wait",WAIT);WAKE=$("[name=s_wake]:checked").value==="on";store.set("vaani_wake",WAKE?"on":"off");
+ $("#s_save").onclick=async()=>{const c=cur();WAIT=+$("[name=s_wait]:checked").value;store.set("vaani_wait",WAIT);WAKE=$("[name=s_wake]:checked").value==="on";store.set("vaani_wake",WAKE?"on":"off");if(!WAKE&&WLOCK&&WLOCK.release){WLOCK.release();WLOCK=null}
   try{await api("/api/profile/settings",c);Object.assign(U,c);d.close();speak(tx("saved"));refresh()}catch(e){speak(e.message)}};
  $("#s_out").onclick=()=>{d.close();stopAll();stopWake();vTapOff();TOK="";store.del("vaani_session");U={name:"",lang:"en",speak:"mixed",rate:1};welcome()};$("#s_close").onclick=()=>d.close();
  $("#s_clear").onclick=async()=>{

@@ -22,7 +22,7 @@ Live demo: https://vaani-say-it-pay-it.vercel.app
 | Server | Python 3.11+ | FastAPI, Pydantic, SQLite (standard library), httpx (Cashfree, OpenAI), cryptography (fingerprint signatures) |
 | Page | JavaScript, HTML, CSS | One file, `static/index.html`: no framework, no build step. Web Speech API (listening and speaking), Web Audio and AudioWorklet (recording), WebAuthn (fingerprint or face), Contact Picker API (phone contacts) |
 | Voice check | JavaScript, plus an ONNX model | `static/voice/voiceid.js`, ONNX Runtime Web 1.31 (WebAssembly), WeSpeaker ResNet34 speaker model |
-| Tests | Python | pytest with FastAPI's TestClient: 130 tests in `test_flow.py` |
+| Tests | Python | pytest with FastAPI's TestClient: 133 tests in `test_flow.py` |
 
 **Spoken languages.** A user has two settings:
 - `lang`: the language Vaani replies in. One of `en`, `ml` (Malayalam) or `hi` (Hindi).
@@ -39,7 +39,7 @@ the speaker model and its runtime are files in `static/voice/`.
 ```bash
 pip install -r requirements-dev.txt
 python -m uvicorn app:app --port 8000        # http://localhost:8000
-python -m pytest -q                          # 130 tests, about 30 s
+python -m pytest -q                          # 133 tests, about 30 s
 docker compose up                            # or one container, port 8000
 vercel deploy --prod                         # Vercel: set VAANI_SECRET first (below)
 ```
@@ -156,6 +156,17 @@ Each sign-up page asks its question aloud and listens (`hearStep`, `askHear`); t
 8. People you pay: pick them from the phone (Android Chrome's contact picker), say a name and number, or type them. A typed
    number shows its name and UPI ID on UPI before it is saved.
 9. Fingerprint or face, offered only where the device supports it.
+
+## Starting fresh
+
+Settings → "Clear all my data" calls `POST /api/profile/clear`. `forget(mobile)` deletes the sign-up, its payments and
+ledger entries, phone contacts, fingerprint keys, audit entries and saved state, and puts the test balances back
+(`starting_balances`). The page then removes every `vaani*` key from the phone's storage.
+
+On hosts like Vercel another server copy may still hold the old data. So the answer carries a signed "cleared" note
+(`cleared_marker`), which the phone keeps as its carried state and sends with each request. `_import_state` then forgets
+any sign-up for that number made before the note's time. A sign-up made after it is the fresh start and is kept, and the
+next sign-up replaces the note. A note with a bad signature is ignored.
 
 ## Installing as a phone app
 

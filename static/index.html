@@ -50,6 +50,7 @@ button,input,select{font:inherit;color:inherit}
 .btn:active{transform:scale(.98)}
 .btn.alt{background:var(--card);color:var(--ink);border-color:var(--edge2)}
 .btn.alt:hover{background:var(--raised)}
+.btn.alt.bad{color:var(--bad);border-color:var(--bad)}
 .btn.alt .i{color:var(--ink2)}
 .btn.full{display:flex;width:100%;margin:12px 0 0}
 .btn.small{min-height:44px;font-size:17px;padding:8px 14px;font-weight:500}
@@ -313,6 +314,9 @@ dialog::backdrop{background:rgba(23,25,28,.5)}
   <button class="btn alt full" id="s_sample">Hear a sample</button>
   <button class="btn full" id="s_save">Save settings</button>
   <button class="btn alt full" id="s_out">Log out</button>
+  <fieldset><legend>Start fresh</legend><p class="note">Deletes your sign-up, contacts, payment history, saved voice and fingerprint,
+    and puts the test money back to where it started. You can then sign up again.</p>
+    <button class="btn alt full bad" id="s_clear">Clear all my data</button></fieldset>
   <button class="btn alt full" id="s_close">Close</button>
 </dialog>
 <script>
@@ -977,6 +981,14 @@ function openSettings(){const d=$("#set");stopAll();stopWake();VBOX=$("#s_vpt");
  $("#s_save").onclick=async()=>{const c=cur();WAIT=+$("[name=s_wait]:checked").value;store.set("vaani_wait",WAIT);WAKE=$("[name=s_wake]:checked").value==="on";store.set("vaani_wake",WAKE?"on":"off");
   try{await api("/api/profile/settings",c);Object.assign(U,c);d.close();speak(tx("saved"));refresh()}catch(e){speak(e.message)}};
  $("#s_out").onclick=()=>{d.close();stopAll();stopWake();vTapOff();TOK="";store.del("vaani_session");U={name:"",lang:"en",speak:"mixed",rate:1};welcome()};$("#s_close").onclick=()=>d.close();
+ $("#s_clear").onclick=async()=>{
+  if(!confirm("Clear all your Vaani data and start fresh?\n\nThis deletes your sign-up, contacts, payment history, saved voice and fingerprint, and puts the test money back to where it started. It cannot be undone."))return;
+  try{await api("/api/profile/clear",{})}catch(e){if(e.status===401||e.status===403){d.close();return relogin(e)}return speak(e.message)}
+  const mark=getCarry();d.close();stopAll();stopWake();vTapOff();
+  try{Object.keys(localStorage).filter(k=>k.startsWith("vaani")).forEach(k=>store.del(k))}catch(e){}   // everything Vaani kept on this phone
+  for(const k in CARRY)delete CARRY[k];putCarry(mark);    // except the signed "cleared" note, so every server copy forgets too
+  VP=null;VPCUR=null;WAKE=true;WAIT=2500;TOK="";U={name:"",lang:"en",speak:"mixed",rate:1};welcome();
+  speak("All your data is cleared. Tap Begin to start fresh.","en")};
  d.onclose=()=>{wakeChip();if(TOK&&$("#talk"))startWake()};d.showModal()}
 welcome();
 </script>

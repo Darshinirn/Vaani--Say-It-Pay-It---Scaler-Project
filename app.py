@@ -248,6 +248,38 @@ def wipe_profile(c, pid):
                 "delete from pending_transfers where profile_id=?", "delete from beneficiaries where profile_id=?", "delete from profiles where id=?"):
         c.execute(sql, (pid,))
 
+def starting_balances(mob):   # the test balances a number's accounts were made with (seed, ensure_accounts)
+    if mob in DEMO: return {f"a{mob[-1]}{k}": bal for k, (_, bal) in enumerate(DEMO[mob][1])}
+    r = random.Random("vaani" + mob); labels = r.sample(ACCT_LABELS, r.choice([2, 3])); out = {}
+    for k in range(len(labels)): r.randint(100000, 999999); out[f"u{mob}_{k}"] = r.randrange(3000, 60000, 50)
+    return out
+
+def forget(mob, before=None):
+    """Start fresh for one mobile number: its sign-up, payments, phone contacts, fingerprint keys and history go, and its
+    test balances go back to where they started. With `before` (a time), only a sign-up made before then is forgotten:
+    one made after it is the fresh start. True if something was forgotten."""
+    c = db()
+    try:
+        c.execute("begin immediate")
+        p = c.execute("select id, created from profiles where mobile=?", (mob,)).fetchone()
+        if before is not None and (not p or (p["created"] or 0) >= before): c.execute("rollback"); return False
+        if p: wipe_profile(c, p["id"]); c.execute("delete from audit_logs where profile_id=?", (p["id"],)); S.pop(p["id"], None)
+        c.execute("delete from contacts where owner=?", (mob,))
+        c.execute("delete from passkeys where mobile=?", (mob,))
+        c.execute("delete from user_state where mobile=?", (mob,))
+        for aid, bal in starting_balances(mob).items(): c.execute("update accounts set balance=? where id=? and owner_mobile=?", (bal, aid, mob))
+        c.execute("commit")
+    except Exception:
+        c.execute("rollback"); raise
+    finally: c.close()
+    load_mine(mob); return True
+
+def cleared_marker(mob, at):
+    """What the browser carries after "Clear all my data": signed, so no one can forge it. Any server copy that receives it
+    and still holds a sign-up for this number made before `at` forgets it (see _import_state)."""
+    data = base64.urlsafe_b64encode(zlib.compress(json.dumps({"m": mob, "cleared": at}).encode(), 9)).decode()
+    return f"{data}.{sign(data)}"
+
 def import_state(token):
     """Load the state a browser carries unless this server copy already holds the same content (compared by fingerprint).
     The browser's copy is the truth; only actions (sign-up, settings, a turn, a payment step) hand it a new one, one at a time."""
@@ -258,6 +290,9 @@ def _import_state(token):
         data, sig = token.rsplit(".", 1)
         if not hmac.compare_digest(sig, sign(data)): return
         st = json.loads(zlib.decompress(base64.urlsafe_b64decode(data.encode())))
+        if "cleared" in st:                         # this person cleared all their data: forget an older copy of it here
+            if re.fullmatch(r"\d{10}", str(st.get("m", ""))): forget(st["m"], before=float(st["cleared"]))
+            return
         mobile, pid, ver = st["m"], st["pid"], int(st["ver"])
         if not re.fullmatch(r"\d{10}", mobile): return
     except Exception: return
@@ -1395,6 +1430,13 @@ def clear_mine(x_token: str = Header(None)):
     with closing(db()) as c: c.execute("update contacts set active=0, mobile='' where owner=?", (mob,)); audit(c, P["id"], "contacts_clear")
     load_mine(mob)
     return {"total": 0, "carry": export_state(mob)}
+@app.post("/api/profile/clear")
+def clear_everything(x_token: str = Header(None)):
+    """Settings, "Clear all my data": everything this number has in Vaani goes (forget), so the next sign-in starts afresh."""
+    mob, _ = who(x_token, need_profile=False)
+    at = now(); forget(mob)
+    with closing(db()) as c: audit(c, None, "data_cleared", "number ending " + mob[-4:])
+    return {"ok": True, "carry": cleared_marker(mob, at)}
 @app.post("/api/passkey/options")
 def pk_options(request: Request, x_token: str = Header(None)):
     mob, P = who(x_token); _, rp = site(request); ch, tk = ticket(mob, "reg")

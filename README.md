@@ -106,7 +106,9 @@ Built around the conversation, in large type for low vision. The first screen is
 
 Below the first screen: **Recent payments** with status and UPI reference, **Pay again** (tap a person, then say the
 amount), **My contacts**, "Pay without speaking" and "Try phrases without a microphone". **Settings** (top right):
-languages, voice speed, **how long Vaani waits after you stop talking**, hands-free, fingerprint or face.
+languages, voice speed, **how long Vaani waits after you stop talking**, hands-free, fingerprint or face, and
+**Clear all my data**: it deletes the sign-up, contacts, payment history, saved voice and fingerprint, and puts the test
+money back where it started, after a confirmation. Use it to start a demo fresh.
 
 Opening the app again starts a fresh conversation: a question left unanswered last time ("Do you want to send money to
 Priya Nair?") is closed, so a "yes" to the greeting cannot confirm an old payment.
@@ -284,7 +286,7 @@ Model names can change over time: change the variables, not the code.
 
 ## Tests
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q      # 130 tests
+pip install -r requirements-dev.txt && python -m pytest -q      # 133 tests
 ```
 They cover the 14 acceptance scenarios (sign-up, login, balance from the database, contact search, the Rs 412 transfer, both balances,
 history, insufficient balance, wrong PIN and lockout, ambiguous recipient, cancellation, no double debit, manual fallback),

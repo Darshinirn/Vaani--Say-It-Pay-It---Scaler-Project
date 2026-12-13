@@ -735,3 +735,28 @@ def test_a_real_bank_plugs_in_by_implementing_the_two_interfaces(monkeypatch):
     Bank.balance = lambda self, mobile, account, cred="": None                  # a bank that needs the UPI PIN for the balance
     assert "only after you enter your UPI PIN" in say(h, "what is my balance")["say"]
     r = pay(h, (say(h, "send 50 rupees to 98111 11111"), say(h, "yes"))[1]["pending"]["id"], "1357"); assert r["ok"] and "ends in 8901" in r["say"] and "balance" not in r["say"], r["say"]
+
+# ---------- Settings, "Clear all my data": start fresh ----------
+def test_clear_all_my_data_starts_fresh_with_the_starting_balance():
+    h = login(); assert add_mine(h, [{"name": "Meera Thomas", "tel": ["9847012345"]}])["added"] == 1
+    pend = start_pay(h); assert pay(h, pend, "2468")["ok"] and me(h)["balance"] == 12450 - 412
+    assert "Ashok" in str(c.get("/api/history", headers=h).json()) and len(c.get("/api/contacts/mine", headers=h).json()["items"]) == 1
+    r = c.post("/api/profile/clear", headers=h).json(); assert r["ok"] and r["carry"]
+    assert c.get("/api/me", headers=h).status_code == 403                     # the sign-up is gone
+    v = c.post("/api/auth/verify", json={"mobile": "9000000001", "otp": "1234"}).json(); assert v["registered"] is False
+    h = login(); assert me(h)["balance"] == 12450                               # test money back where it started
+    assert c.get("/api/contacts/mine", headers=h).json()["items"] == []
+    hist = c.get("/api/history", headers=h); assert hist.status_code == 200 and "Ashok" not in str(hist.json())
+def test_a_server_copy_with_the_old_data_forgets_it_when_the_phone_says_cleared():
+    h = login(); pend = start_pay(h); r = pay(h, pend, "2468"); old = r["carry"]       # the state a second server copy would hold
+    mark = c.post("/api/profile/clear", headers=h).json()["carry"]
+    new_server(); c.post("/api/auth/verify", json={"mobile": "9000000001", "otp": "1234"}, headers={"x-carry": old})
+    assert c.post("/api/auth/verify", json={"mobile": "9000000001", "otp": "1234"}).json()["registered"]   # that copy still has it
+    v = c.post("/api/auth/verify", json={"mobile": "9000000001", "otp": "1234"}, headers={"x-carry": mark}).json()
+    assert v["registered"] is False                                             # the phone's "cleared" note wipes it there too
+    h = login(); hm = dict(h, **{"x-carry": mark}); assert me(hm)["balance"] == 12450   # a new sign-up after clearing is kept
+    assert vaani.forget("9000000001", before=0) is False
+def test_a_forged_cleared_note_is_ignored():
+    h = login(); data = __import__("base64").urlsafe_b64encode(__import__("zlib").compress(b'{"m":"9000000001","cleared":9e12}')).decode()
+    c.post("/api/auth/verify", json={"mobile": "9000000001", "otp": "1234"}, headers={"x-carry": data + ".0000"})
+    assert me(h)["name"]

@@ -518,7 +518,7 @@ const WAKE_RE=/(?:^|[\s,.!?])(?:(?:hey|hi|hai|hay|hello|ok|okay|ഹേ|ഹേയ
 /* ---------- "Only my voice": hands-free answers only the voice taught in Settings ----------
    The voiceprint stays on this device. On a laptop the voice is checked from the same moment the browser hears
    "Hey Vaani". Android Chrome's recogniser keeps the microphone to itself, so there the request after "Hey Vaani" is
-   recorded (with Whisper) and checked before it is sent. A tap on the big button always works, and every payment
+   recorded (with Whisper) and checked before it is sent; without Whisper, "Hey Vaani" there answers any voice. A tap on the big button always works, and every payment
    still needs the PIN or fingerprint: a recording of the owner's voice could pass a voice check. */
 let VBOX=null;   // the voice-teaching box in use: in Settings, or on the sign-up page
 let VP=null,VPCUR=null,VTAP=null,VTRUST=false,VWAKE=null,VMORE=false,VNOTE=0,VBUSY=false,WSEG=0,WLAST=0,WMATCH=0;
@@ -529,6 +529,7 @@ const VSENT={en:["Hey Vaani, what is my balance?","Hey Vaani, send three hundred
 function vp(){if(VPCUR!==CUR){VPCUR=CUR;try{const j=JSON.parse(store.get("vaani_voice_"+CUR)||"null");VP=j&&j.e?{...j,e:Float32Array.from(j.e)}:null}catch(e){VP=null}}return VP}
 function vpSave(v){VPCUR=CUR;VP=v;if(v)store.set("vaani_voice_"+CUR,JSON.stringify({...v,e:Array.from(v.e,x=>+x.toFixed(5))}));else{store.del("vaani_voice_"+CUR);vTapOff()}}
 const vHandsFree=()=>!VCLASH||ENG.stt;   // can this device check voices hands-free?
+const vSkip=()=>VCLASH&&!ENG.stt;   // Android without Whisper: "Hey Vaani" still works, without the voice check (the PIN or fingerprint still guards every payment)
 function voiceLib(){return window.VoiceID?Promise.resolve(window.VoiceID):new Promise((ok,no)=>{const s=document.createElement("script");s.src="/static/voice/voiceid.js";
  s.onload=()=>ok(window.VoiceID);s.onerror=()=>no(new Error("The voice check could not be loaded. Check the internet connection."));document.head.appendChild(s)})}
 function vTapOn(){if(VTAP)return;VTAP="opening";voiceLib().then(V=>{V.ready().catch(()=>{});return new V.Tap(10).open()})
@@ -548,16 +549,16 @@ async function vAllow(pcm){if(!vp()||VTRUST)return true;mode("think");const r=aw
  if(r&&r.ok){VTRUST=true;VWAKE=null;return true}
  if(r&&r.short&&!VMORE){VMORE=true;VWAKE=vcat(VWAKE,pcm);const m=tx("vl_more");$("#say").textContent=m;await speak(m);mode("idle");listen();return false}
  vReject(r);return false}
-async function wakeCheck(rest){if(!vp()||VCLASH)return wakeUp(rest);   // Android: the request after "Hey Vaani" is recorded and checked
+async function wakeCheck(rest){if(!vp())return wakeUp(rest);if(vSkip()){VTRUST=true;return wakeUp(rest)}if(VCLASH)return wakeUp(rest);   // Android: the request after "Hey Vaani" is recorded and checked
  const pcm=await vHeard(Math.max(WSEG,WMATCH-2500)),r=await vJudge(pcm);
  if(r&&r.ok){VTRUST=true;return wakeUp(rest)}
  if(r&&r.short&&!rest){VWAKE=pcm;return wakeUp(rest)}   // a lone "Hey Vaani" is too short to judge: it is judged together with the request
  vReject(r)}
 document.addEventListener("pointerdown",()=>{if(VTAP&&VTAP.ctx&&VTAP.ctx.state!=="running")VTAP.ctx.resume().catch(()=>{})},true);   // browsers start audio after a first touch
-function wakeChip(){const c=$("#wake");if(!c)return;c.innerHTML=!SR?"":`<span class="dot${WAKE&&WRR?" on":""}" aria-hidden="true"></span>${esc(!WAKE?tx("wake_off"):!vp()?tx("wake_on"):vHandsFree()?tx("wake_lock"):tx("wake_paused"))}`}
+function wakeChip(){const c=$("#wake");if(!c)return;c.innerHTML=!SR?"":`<span class="dot${WAKE&&WRR?" on":""}" aria-hidden="true"></span>${esc(!WAKE?tx("wake_off"):!vp()||vSkip()?tx("wake_on"):tx("wake_lock"))}`}
 function startWake(){if(!WAKE||!SR||ACTIVE||WRR||VBUSY||!$("#talk")||$("#set").open||$("#pad").open)return;
  VTRUST=false;VWAKE=null;VMORE=false;   // a new conversation: a taught voice has to be heard again
- if(vp()){if(!vHandsFree())return wakeChip();if(!VCLASH)vTapOn();else voiceLib().then(V=>V.ready()).catch(()=>{})}
+ if(vp()&&!vSkip()){if(!VCLASH)vTapOn();else voiceLib().then(V=>V.ready()).catch(()=>{})}
  const id=++WID,r=WRR=new SR();r.lang=recLang();r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
  let woke=false,rest="",skip=0,t=null;
  r.onresult=e=>{if((window.speechSynthesis&&speechSynthesis.speaking)||(AUDIO&&!AUDIO.paused)){skip=e.results.length;return}   // not Vaani's own voice
@@ -785,7 +786,7 @@ async function createPin(b){if(PINBANK){try{await api("/api/profile/register",b)
 
 /* Step 7: "Only my voice", offered once at sign-up (Settings can do it later). Vaani asks; a tap or a yes starts it. */
 function voiceStep(){if(VBUSY)vStop();shell(7,"Only my voice",`<p>Teach Vaani your voice, so that only you can wake her by saying “Hey Vaani”. You say three short sentences after her. It takes about a minute.</p>
- <p class="note">Your voiceprint stays on this device. The first time, this downloads about 40 MB.${vHandsFree()?"":" On this phone, checking voices hands-free also needs Whisper on the server, so you would tap the big button to talk."}</p>
+ <p class="note">Your voiceprint stays on this device. The first time, this downloads about 40 MB.${vHandsFree()?"":" On this phone, “Hey Vaani” answers any voice, because checking voices hands-free needs Whisper on the server. Payments still need your PIN or fingerprint."}</p>
  <div class="vteach" id="g_vpt" hidden><p class="vstep"></p><p class="vsent"></p><div class="vlvl" aria-hidden="true"><i></i></div><p class="note vmsg" role="status"></p><button class="btn alt full vcancel" type="button" hidden>Cancel</button></div>
  <button class="btn full" id="g_vp">${ic("mic")}Teach Vaani my voice</button><button class="btn alt full" id="g_skip">Skip for now</button>`);
  VBOX=$("#g_vpt");const v0=VIEWN,next=()=>{if(VIEWN===v0)contactsStep()};
@@ -954,8 +955,8 @@ function stopAll(){ACTIVE=false;LID++;FINISH=null;stopAudio();try{STOPREC&&STOPR
 /* ---------- settings ---------- */
 function vpSettings(){const p=vp(),n=$("#s_vpn");if(!n)return;
  n.textContent=(!p?"Off: hands-free answers any voice. Teach Vaani your voice, and only you can start it by saying “Hey Vaani”. Your voiceprint stays on this device."
-  +(vHandsFree()?"":" On this phone, checking voices hands-free also needs Whisper on the server."):
-  !vHandsFree()?"On, but this phone cannot check voices while it listens for “Hey Vaani” (that needs Whisper on the server), so hands-free is paused. Tap the big button to talk.":
+  +(vHandsFree()?"":" On this phone, “Hey Vaani” would still answer any voice, because checking voices hands-free needs Whisper on the server."):
+  !vHandsFree()?"On, but this phone cannot check voices while it listens for “Hey Vaani” (that needs Whisper on the server), so “Hey Vaani” answers any voice here. Payments still need your PIN or fingerprint.":
   `On since ${new Date(p.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"})}: only your voice can start Vaani hands-free. Tapping the big button always works, and payments still need your PIN or fingerprint.`)
   +(WAKE?"":" Hands-free is off, so this applies once you turn it on.");
  $("#s_vp").textContent=p?"Teach my voice again":"Teach Vaani my voice";$("#s_vptest").hidden=$("#s_vpoff").hidden=!p;

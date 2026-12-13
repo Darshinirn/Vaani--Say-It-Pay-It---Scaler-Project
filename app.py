@@ -383,6 +383,8 @@ M = {
  "upi_none": ("Number ending {l} is not on UPI. Nothing was prepared.", "{l}-ൽ അവസാനിക്കുന്ന നമ്പർ യുപിഐയിൽ ഇല്ല. ഒന്നും തയ്യാറാക്കിയില്ല."),
  "upi_noname": ("Number ending {l} has a test UPI account, but no name is registered for it, so I cannot tell you who it belongs to. Nothing was prepared.",
                 "{l}-ൽ അവസാനിക്കുന്ന നമ്പറിന് ടെസ്റ്റ് യുപിഐ അക്കൗണ്ട് ഉണ്ട്, പക്ഷേ പേര് രജിസ്റ്റർ ചെയ്തിട്ടില്ല. അതിനാൽ ആരുടേതാണെന്ന് പറയാനാവില്ല. ഒന്നും തയ്യാറാക്കിയില്ല."),
+ "upi_unnamed": ("Number ending {l} is on UPI, but no name is registered for it, so I cannot say who it belongs to. Please check the number carefully. Do you want to send money to the number ending {l}? Say yes or no.",
+                 "{l}-ൽ അവസാനിക്കുന്ന നമ്പർ യുപിഐയിൽ ഉണ്ട്, പക്ഷേ പേര് രജിസ്റ്റർ ചെയ്തിട്ടില്ല, അതിനാൽ ആരുടേതാണെന്ന് പറയാനാവില്ല. നമ്പർ ശ്രദ്ധിച്ച് പരിശോധിക്കൂ. {l}-ൽ അവസാനിക്കുന്ന നമ്പറിലേക്ക് പണം അയക്കണോ? അതെ അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ."),
  "upi_self": ("That is your own number. Nothing was prepared.", "അത് നിങ്ങളുടെ സ്വന്തം നമ്പറാണ്. ഒന്നും തയ്യാറാക്കിയില്ല."),
  "upi_full": ("Your contact list in Vaani is full. Remove some contacts to pay a new number. Nothing was prepared.",
               "വാണിയിലെ കോൺടാക്റ്റ് ലിസ്റ്റ് നിറഞ്ഞു. പുതിയ നമ്പറിലേക്ക് അയക്കാൻ ചിലത് മാറ്റൂ. ഒന്നും തയ്യാറാക്കിയില്ല."),
@@ -454,6 +456,7 @@ HI = {
  "upi_mine": "आपके फ़ोन कॉन्टैक्ट में {n} मिले। यूपीआई पर {l} पर खत्म होने वाला यह नंबर {u} के नाम से रजिस्टर्ड है। क्या आप {u} को पैसे भेजना चाहते हैं? हां या नहीं बोलिए।",
  "upi_diff": "ध्यान दीजिए। आपके फ़ोन में {l} पर खत्म होने वाला नंबर {n} नाम से सेव है, लेकिन यूपीआई पर यह {u} के नाम से रजिस्टर्ड है। क्या आप {u} को पैसे भेजना चाहते हैं? हां या नहीं बोलिए।",
  "upi_none": "{l} पर खत्म होने वाला नंबर यूपीआई पर नहीं है। कुछ भी तैयार नहीं किया गया।",
+ "upi_unnamed": "{l} पर खत्म होने वाला नंबर यूपीआई पर है, लेकिन उस पर कोई नाम रजिस्टर्ड नहीं है, इसलिए मैं नहीं बता सकती कि यह किसका है। कृपया नंबर ध्यान से जांच लीजिए। क्या आप {l} पर खत्म होने वाले नंबर पर पैसे भेजना चाहते हैं? हां या नहीं बोलिए।",
  "upi_noname": "{l} पर खत्म होने वाले नंबर का टेस्ट यूपीआई अकाउंट है, लेकिन उस पर कोई नाम रजिस्टर्ड नहीं है, इसलिए मैं नहीं बता सकती कि यह किसका है। कुछ भी तैयार नहीं किया गया।",
  "upi_self": "यह आपका अपना नंबर है। कुछ भी तैयार नहीं किया गया।",
  "upi_full": "वाणी में आपकी कॉन्टैक्ट लिस्ट भर गई है। नए नंबर पर भेजने के लिए कुछ कॉन्टैक्ट हटाइए। कुछ भी तैयार नहीं किया गया।",
@@ -914,10 +917,10 @@ def upi_contact(P, m):
     try: p = lookup(m)
     except upi.UPIError: return None, "upi_down"
     if not p: return None, "upi_none"
-    if not p.name: return None, "upi_noname"
     cid = mine_id(P["mobile"], m)
     if cid not in CBY and len(MINE.get(P["mobile"], [])) >= MAX_MINE: return None, "upi_full"
-    with closing(db()) as c: c.execute("begin immediate"); upsert_contact(c, P["mobile"], cid, p.name, m, 1, UPI_CAT); c.execute("commit")
+    name = p.name or f"Mobile {m[:5]} {m[5:]}"   # no name registered at the bank: it can still be paid, labelled by its number
+    with closing(db()) as c: c.execute("begin immediate"); upsert_contact(c, P["mobile"], cid, name, m, 1, UPI_CAT); c.execute("commit")
     load_mine(P["mobile"]); return CBY[cid], None
 
 # ---------- payment engine ----------
@@ -1107,6 +1110,7 @@ def resolve(s, P, found, amt, num=False, asked=""):
         if u and c["mine"] and c["category"] != UPI_CAT:
             return t("upi_mine" if same_person(c["name"], u) else "upi_diff", l, n=c["name"], u=u, l=l4)
         if u: return t("upi_num", l, u=u, c=f", {c['city']}" if c["city"] else "", l=l4)
+        if num and c["mine"] and c["category"] == UPI_CAT: return t("upi_unnamed", l, l=l4)   # on UPI, but no name to read back
         if c["mine"]: return t("found_mine", l, n=c["name"], l=l4)
         return t("found", l, n=c["name"], c=c["city"], l=l4)
     if len(found) <= 3:

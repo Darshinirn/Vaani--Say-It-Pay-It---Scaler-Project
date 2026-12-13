@@ -450,7 +450,12 @@ def test_a_new_number_is_looked_up_on_upi_and_kept_as_a_payee():
     r = say(h, "yes"); r = pay(h, r["pending"]["id"], "2468"); assert r["ok"] and "UPI reference number ends in" in r["say"], r["say"]
     assert me(h)["my_contacts"] == 1
     r = say(h, "Send 50 rupees to Test Payee Success"); assert "on UPI as Test Payee Success" in r["say"], r["say"]; say(h, "cancel")
-    r = say(h, "send 100 rupees to 9123456780"); assert "no name is registered" in r["say"] and not r["pending"], r["say"]
+    r = say(h, "send 100 rupees to 9123456780"); assert "no name is registered" in r["say"] and "Do you want to send money" in r["say"], r["say"]
+    r = say(h, "yes"); assert r["pending"] and r["pending"]["amount"] == 100, r
+    r = pay(h, r["pending"]["id"], "2468"); assert r["ok"] and "UPI reference number ends in" in r["say"], r["say"]
+    assert me(h)["my_contacts"] == 2
+    r = say(h, "Mujhe 200 rupaye 98111 22233 pe bhejne hain"); assert "no name is registered" in r["say"], r
+    say(h, "cancel")
     assert "your own number" in say(h, "send 100 rupees to 9000000001")["say"]
     r = c.get("/api/upi/resolve?handle=98476 54321", headers=h).json(); assert r["found"] and r["name"] == "Priya Nair" and r["vpa"] == "9847654321@vaani"
     assert c.get("/api/upi/resolve?handle=hello", headers=h).status_code == 400

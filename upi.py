@@ -332,6 +332,46 @@ class LookupSandbox(SandboxUPI):
     def describe(self): return {**super().describe(), "lookup": self.lookup.key}
 
 
+class ListedUPI(UPIRail):
+    """Payees written down on the server with their real UPI ID and bank-registered name, for a demo before a lookup
+    provider is connected. It looks nothing up: it only knows the people listed in VAANI_UPI_PEOPLE, one per line (or
+    separated by ";"): mobile, name at the bank, UPI ID, and the bank if known. For example
+        9123456780, Asha Menon, asha.menon@okaxis, Axis Bank
+    Keep the list in the host's settings, never in the code: these are real people's details. Anyone not listed goes to
+    `then` (a real provider such as Cashfree, if one is set up) and otherwise to the sandbox (see LookupSandbox).
+    Payments stay test money: nothing is ever sent to a listed UPI ID."""
+    key, label = "listed", "the payee list set on the server"
+
+    def __init__(self, people: dict, then: Optional[UPIRail] = None):
+        self.people, self.then = people, then
+        if then: self.label = f"{self.label}, then {then.label}"
+
+    @staticmethod
+    def parse(text: str) -> dict:
+        """'mobile, name, UPI ID[, bank]' entries -> {mobile or UPI ID: Payee}. Entries that do not fit are skipped."""
+        people = {}
+        for n, line in enumerate(re.split(r"[;\n]", text or ""), 1):
+            f = [x.strip() for x in re.split(r"[,|]", line)]
+            if not any(f): continue
+            d = re.sub(r"\D", "", f[0])
+            d = d[2:] if len(d) == 12 and d.startswith("91") else d[1:] if len(d) == 11 and d.startswith("0") else d
+            vpa = f[2].lower() if len(f) > 2 else ""
+            if len(f) < 3 or not is_mobile(d) or not f[1] or not is_vpa(vpa):
+                print(f"[vaani] VAANI_UPI_PEOPLE entry {n} skipped: write it as mobile, name, UPI ID, bank"); continue
+            p = Payee(d, vpa, f[1][:60], f[3][:60] if len(f) > 3 else "")
+            people[d] = people[vpa] = p
+        return people
+
+    def resolve(self, handle):
+        p = self.people.get((handle or "").strip().lower())
+        if p: return Payee(handle, p.vpa, p.name, p.bank)
+        if self.then: return self.then.resolve(handle)
+        raise UPIError("not on the payee list")          # LookupSandbox then answers from the sandbox
+
+    def pay(self, order): return PayResult(FAILED, code="ZH", reason="the payee list only names payees")
+    def status(self, txn_id): return PayResult(FAILED, code="ZH", reason="the payee list only names payees")
+
+
 RAILS = {SandboxUPI.key: SandboxUPI, NPCIUPI.key: NPCIUPI, CashfreeUPI.key: CashfreeUPI}
 
 
@@ -345,10 +385,14 @@ def make_rail(registry: Callable[[str], Optional[str]] = lambda m: None, env=os.
         if key in RAILS and key != "sandbox": return RAILS[key]()
     except Exception as e:                                   # noqa: BLE001 - any start-up problem means: use the sandbox
         print(f"[vaani] UPI rail '{key}' could not start ({e}); using the sandbox")
+    real = None
     if (env.get("VAANI_UPI_LOOKUP") or "").strip().lower() == "cashfree":   # real names and UPI IDs, test money
-        try: return LookupSandbox(CashfreeUPI.from_env(env), registry)
+        try: real = CashfreeUPI.from_env(env)
         except Exception as e:                               # noqa: BLE001
             print(f"[vaani] real UPI lookup could not start ({e}); names come from the sandbox")
+    people = ListedUPI.parse(env.get("VAANI_UPI_PEOPLE") or "")   # listed payees first, then the real lookup, if any
+    if people: return LookupSandbox(ListedUPI(people, then=real), registry)
+    if real: return LookupSandbox(real, registry)
     return SandboxUPI(registry)
 
 

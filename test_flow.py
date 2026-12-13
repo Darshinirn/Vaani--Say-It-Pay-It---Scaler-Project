@@ -574,6 +574,13 @@ def test_a_typed_number_shows_its_real_upi_id_while_the_money_stays_test_money(m
     bal = me(h)["balance"]; r = pay(h, say(h, "yes")["pending"]["id"], "2468")
     assert r["ok"] and r["receipt"]["to_vpa"] == "meera.k@okaxis" and me(h)["balance"] == bal - 250, r
 
+def test_teaching_a_voice_can_be_cancelled_and_never_fights_for_the_microphone():
+    page, lib = c.get("/").text, c.get("/static/voice/voiceid.js").text
+    assert "[hidden]{display:none!important}" in page          # "Test my voice" and "Turn off" stay hidden until a voice is saved
+    assert page.count('class="btn alt full vcancel"') == 2 and "vl_cancel:" in page   # Cancel in sign-up and in Settings
+    assert "if(id!==LID||VBUSY)return res({cancelled:true})" in page and "WRR||VBUSY||" in page   # no recogniser while teaching
+    assert "vl_redo:" in page and "vl_mic:" in page            # one odd sentence is asked again; a silent microphone is named
+    assert "signal.addEventListener(\"abort\"" in lib and "floor * 2.5" in lib and "{ peak }" in lib
 def test_vaani_installs_as_a_phone_app():
     import struct
     r = c.get("/manifest.webmanifest"); assert r.status_code == 200 and r.headers["content-type"].startswith("application/manifest+json")

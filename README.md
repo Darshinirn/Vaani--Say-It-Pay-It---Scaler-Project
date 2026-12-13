@@ -220,7 +220,8 @@ cancelled, the PIN keypad opens. Settings → "Fingerprint or face" turns it on 
 ## Only my voice
 So that a TV or someone nearby cannot start Vaani, it can learn the owner's voice. Vaani offers this at sign-up; later, in **Settings → Only my voice**, tap
 "Teach Vaani my voice" and say three short sentences after Vaani ("Hey Vaani, what is my balance?" and two more, in your
-language). From then on, hands-free answers only that voice: another voice saying "Hey Vaani" gets "Sorry, I answer only
+language). **Cancel** stops it at any time, and if one sentence comes out wrong (a cough, a noise), Vaani asks for just that
+one again. From then on, hands-free answers only that voice: another voice saying "Hey Vaani" gets "Sorry, I answer only
 Lakshmi's voice. Lakshmi can tap the big button to talk" (said aloud at most once a minute, then only shown). "Test my voice"
 says whether a sentence sounds like you and shows the match. "Turn off and forget my voice" deletes it.
 - **What is checked.** On a laptop (Chrome, Edge) the voice that said "Hey Vaani" is checked while the browser recognises the
@@ -249,12 +250,15 @@ Voice recordings are sent to OpenAI only when a key is set, and Vaani does not s
 |---|---|---|
 | `OPENAI_API_KEY` | Turns on Whisper and the server voice | empty (browser speech) |
 | `VAANI_STT_MODEL` | Speech to text model | `whisper-1` |
+| `ANTHROPIC_API_KEY` | Claude helps when Vaani does not understand a sentence, and stops payment requests that tell a fraud story. A key pasted in Settings -> Claude on the phone is used instead when there is one | empty (Vaani's own rules only) |
+| `VAANI_CLAUDE_MODEL` / `VAANI_CLAUDE_TIMEOUT` | Claude model, and how long a voice turn waits for it (seconds) | `claude-opus-5-5` / `8` |
 | `VAANI_TTS_MODEL` / `VAANI_TTS_VOICE` | Server voice model and voice | `tts-1` / `nova` |
 | `VAANI_ALLOW_RESET` | `1` allows `POST /api/reset`, which wipes all data (tests use it) | `0` |
 | `VAANI_DB` | Database file | `/data/vaani.db` in Docker, `/tmp/vaani.db` on Vercel, `vaani.db` otherwise |
 | `VAANI_SECRET` | Signs logins and the state each browser carries. Set the same long random value on every server copy (Vercel) | a new random value at each start (fine for Docker) |
 | `VAANI_UPI_RAIL` | Which UPI rail moves the test money: `sandbox` or `cashfree` | `sandbox` |
 | `VAANI_UPI_LOOKUP` | `cashfree`: look payees up on real UPI (their actual UPI ID and bank name) while payments stay test money | empty |
+| `VAANI_UPI_PEOPLE` | Payees whose real UPI ID and bank name Vaani shows without a lookup provider, one per line or separated by `;`: `mobile, name at the bank, UPI ID, bank`. Keep it in the host's settings, never in the code. Payments to them stay test money | empty |
 | `CASHFREE_CLIENT_ID` / `CASHFREE_CLIENT_SECRET` | Cashfree Payouts keys, for `VAANI_UPI_RAIL=cashfree` or `VAANI_UPI_LOOKUP=cashfree` | empty |
 | `CASHFREE_BASE_URL` | Cashfree Payouts host | `https://sandbox.cashfree.com/payout` |
 | `VAANI_OTP` | Sign-in codes: `demo` (no SMS, the code 1234 is shown) or `sms` (once an SMS provider is written into `otp.py`) | `demo` |
@@ -286,7 +290,7 @@ Model names can change over time: change the variables, not the code.
 
 ## Tests
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q      # 133 tests
+pip install -r requirements-dev.txt && python -m pytest -q      # 134 tests
 ```
 They cover the 14 acceptance scenarios (sign-up, login, balance from the database, contact search, the Rs 412 transfer, both balances,
 history, insufficient balance, wrong PIN and lockout, ambiguous recipient, cancellation, no double debit, manual fallback),

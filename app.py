@@ -16,7 +16,8 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-import otp, upi
+import contextvars
+import otp, upi, claude_ai
 
 BASE = Path(__file__).parent
 # Vercel only allows writing to /tmp (and each Vercel instance has its own copy, so demo data can reset there).
@@ -406,6 +407,8 @@ M = {
                 "ശ്രദ്ധിക്കൂ, ഇത് തട്ടിപ്പാകാം. പണം കിട്ടാൻ പിൻ നൽകുകയോ പണം അടയ്ക്കുകയോ വേണ്ട. സമ്മാനത്തിനോ റീഫണ്ടിനോ ജോലിക്കോ ആദ്യം പണം ചോദിച്ചാൽ അത് തട്ടിപ്പാണ്. ഞാൻ നിർത്തി, പണമൊന്നും അയച്ചിട്ടില്ല. വീട്ടിലുള്ളവരോട് സംസാരിക്കൂ. പണം ഇതിനകം നൽകിയെങ്കിൽ സൈബർ ക്രൈം ഹെൽപ്ലൈൻ 1930-ൽ വിളിക്കൂ."),
  "scam_bank": ("Stop. This sounds like a fraud. Your bank never asks for KYC, an OTP or your PIN on a call, and never asks you to install an app. I have stopped, and no money was sent. Please talk to a family member. If you already paid someone, call 1930, the cyber crime helpline.",
                "ശ്രദ്ധിക്കൂ, ഇത് തട്ടിപ്പാകാം. ബാങ്ക് ഫോണിൽ കെവൈസിയോ ഒടിപിയോ പിന്നോ ചോദിക്കില്ല, ഒരു ആപ്പും ഇൻസ്റ്റാൾ ചെയ്യാൻ പറയില്ല. ഞാൻ നിർത്തി, പണമൊന്നും അയച്ചിട്ടില്ല. വീട്ടിലുള്ളവരോട് സംസാരിക്കൂ. പണം ഇതിനകം നൽകിയെങ്കിൽ സൈബർ ക്രൈം ഹെൽപ്ലൈൻ 1930-ൽ വിളിക്കൂ."),
+ "scam_story": ("Stop. This sounds like a fraud. Fraudsters invent an emergency, a relative in trouble, or a reason to hurry or keep it secret. I have stopped, and no money was sent. Please talk to a family member. If you already paid someone, call 1930, the cyber crime helpline.",
+                "ശ്രദ്ധിക്കൂ, ഇത് തട്ടിപ്പാകാം. ബന്ധുവിന് ആപത്ത്, അത്യാവശ്യം, രഹസ്യമായി വെക്കണം എന്നൊക്കെ പറഞ്ഞാണ് തട്ടിപ്പുകാർ പണം വാങ്ങുന്നത്. ഞാൻ നിർത്തി, പണമൊന്നും അയച്ചിട്ടില്ല. വീട്ടിലുള്ളവരോട് സംസാരിക്കൂ. പണം ഇതിനകം നൽകിയെങ്കിൽ സൈബർ ക്രൈം ഹെൽപ്ലൈൻ 1930-ൽ വിളിക്കൂ."),
  "hist": ("Your last payments: {i}.", "അവസാന ഇടപാടുകൾ: {i}."),
  "nohist": ("You have no payments yet.", "ഇതുവരെ ഇടപാടുകളൊന്നുമില്ല."),
  "status": ("Your last payment: {a} rupees to {n}, {s}.", "അവസാന പേയ്മെന്റ്: {n}-ന് {a} രൂപ, {s}."),
@@ -469,6 +472,7 @@ HI = {
  "scam_police": "रुकिए, यह धोखाधड़ी हो सकती है। पुलिस, सीबीआई या कस्टम कभी फ़ोन पर पैसे नहीं माँगते, और डिजिटल अरेस्ट जैसा कुछ नहीं होता। मैंने रोक दिया है, कोई पैसा नहीं भेजा गया। घर के किसी सदस्य से बात कीजिए। अगर पैसे दे चुके हैं, तो साइबर क्राइम हेल्पलाइन 1930 पर कॉल कीजिए।",
  "scam_prize": "रुकिए, यह धोखाधड़ी हो सकती है। पैसे पाने के लिए कभी पिन डालना या पैसे भरना नहीं पड़ता। इनाम, रिफंड या नौकरी के लिए पहले पैसे माँगे जाएँ, तो वह धोखा है। मैंने रोक दिया है, कोई पैसा नहीं भेजा गया। घर के किसी सदस्य से बात कीजिए। अगर पैसे दे चुके हैं, तो साइबर क्राइम हेल्पलाइन 1930 पर कॉल कीजिए।",
  "scam_bank": "रुकिए, यह धोखाधड़ी हो सकती है। बैंक कभी फ़ोन पर केवाईसी, ओटीपी या पिन नहीं माँगता, और कोई ऐप डालने को नहीं कहता। मैंने रोक दिया है, कोई पैसा नहीं भेजा गया। घर के किसी सदस्य से बात कीजिए। अगर पैसे दे चुके हैं, तो साइबर क्राइम हेल्पलाइन 1930 पर कॉल कीजिए।",
+ "scam_story": "रुकिए, यह धोखाधड़ी हो सकती है। धोखेबाज़ किसी रिश्तेदार की मुसीबत, जल्दबाज़ी या बात छुपाने की वजह बताकर पैसे मँगवाते हैं। मैंने रोक दिया है, कोई पैसा नहीं भेजा गया। घर के किसी सदस्य से बात कीजिए। अगर पैसे दे चुके हैं, तो साइबर क्राइम हेल्पलाइन 1930 पर कॉल कीजिए।",
  "hist": "आपके पिछले पेमेंट: {i}।",
  "nohist": "अभी तक कोई पेमेंट नहीं हुआ है।",
  "status": "आपका पिछला पेमेंट: {n} को {a} रुपये, {s}।",
@@ -1162,6 +1166,25 @@ def make_pending(s, P, c, amt):
 
 LANG_SAID = {"ml": r"malayalam|manglish|മലയാളം|मलयालम", "hi": r"hindi|hinglish|हिंदी|हिन्दी|हिंग्लिश|ഹിന്ദി",
              "en": r"\benglish|ഇംഗ്ലീഷ്|इंग्लिश|अंग्रेजी|angrezi|angreji"}
+# ---------- Claude (claude_ai.py): unclear sentences, and payment requests that tell a story ----------
+CLAUDE_KEY = contextvars.ContextVar("claude_key", default="")   # this turn's key: the phone's, else the server's
+def ask_claude(text, l):
+    key = CLAUDE_KEY.get()
+    return claude_ai.understand(text, LANG_NAME[l][0], key) if key else None
+def scam_reply(s, u, l): reset_flow(s); return t("scam_" + (u.kind if u.kind in SCAM_KINDS else "story"), l)
+def claude_retry(s, P, text, l):
+    """Vaani's rules did not understand: ask Claude what was meant, and answer as if that plain command had been said
+    (so the read-back, limits and PIN all still apply). None when Claude cannot help."""
+    if s.get("via_claude"): return None
+    u = ask_claude(text, l)
+    if not u: return None
+    if u.scam: return scam_reply(s, u, l)
+    cmd = u.command()
+    if not cmd: return None
+    s["via_claude"] = True
+    try: return step(s, P, cmd, 1.0)
+    finally: s.pop("via_claude", None)
+
 def step(s, P, text, conf):
     l = s["lang"] = P["lang"]; text = join_numbers(mlfix((text or "").strip()))
     yesno_word = s["state"] in ("VERIFY", "HELP_CONFIRM") and set(toks(text.lower())) & (YES | NO)
@@ -1181,6 +1204,8 @@ def step(s, P, text, conf):
     if new and len(w) <= 3:                                        # just a language name: keep the language chosen at sign-up
         return t2("lang_keep", l, lambda L: {"ln": LANG_NAME[l][LI[L]]})
     if (k := scam_kind(low)): reset_flow(s); return t("scam_" + k, l)
+    if not s.get("via_claude") and sends(low) and claude_ai.storylike(low) and (u := ask_claude(text, l)) and u.scam:
+        return scam_reply(s, u, l)                                 # a payment request with a story that sounds like fraud
     if has(low, CANCEL): reset_flow(s); s.pop("want", None); return t("cancelled", l)
     if has(low, REPEAT) and s["last"]: return s["last"]
     st = s["state"]
@@ -1250,7 +1275,7 @@ def step(s, P, text, conf):
         if not found: return t(nf(P), l)
         if len(found) > 3: s["pool"] = found[:200]; return t("narrow", l, k=len(found))
         return t2("contacts", l, lambda L: {"o": "; ".join(desc(c, L) for c in found)})
-    return t("unknown", l)
+    return claude_retry(s, P, text, l) or t("unknown", l)
 
 # ---------- fingerprint or face: passkeys (WebAuthn) ----------
 # The phone checks the fingerprint or face itself and signs this payment's one-time challenge with a key that never leaves
@@ -1331,7 +1356,7 @@ def out(s, P, msg, **extra):
 
 def valid_mobile(m): return bool(re.fullmatch(r"\d{10}", m or ""))
 API_LOCK = asyncio.Lock()      # one API request at a time per server copy, so SQLite never sees two writers at once
-SLOW_OR_STATELESS = {"/api/stt", "/api/tts", "/api/health", "/api/engines"}   # speech calls can take seconds: not queued
+SLOW_OR_STATELESS = {"/api/stt", "/api/tts", "/api/health", "/api/engines", "/api/claude/check"}   # speech calls can take seconds: not queued
 @app.middleware("http")
 async def carry_state(request: Request, call_next):   # load the state the browser carries before answering (see export_state)
     path = request.url.path
@@ -1496,8 +1521,8 @@ def pay_confirm_passkey(b: PkPay, request: Request, x_token: str = Header(None))
     r = confirm_transfer(P, b.pending_id, None, approved=True); s.update(state="IDLE", pend=None, contact=None, amt=None)
     return out(s, P, result_say(P, r, P["lang"]), ok=r["key"] == "success", result=r["key"], receipt=receipt(P, r, b.pending_id))
 @app.post("/api/turn")
-def turn(b: Turn, x_token: str = Header(None)):
-    _, P = who(x_token); s = sess(P); s["lang"] = P["lang"]
+def turn(b: Turn, x_token: str = Header(None), x_claude_key: str = Header(None)):
+    _, P = who(x_token); s = sess(P); s["lang"] = P["lang"]; CLAUDE_KEY.set(claude_ai.key_for(x_claude_key))
     if b.start: reset_flow(s)   # "What would you like to do today?" closes any question left from before, so a "yes" now cannot confirm an old payment
     return out(s, P, t("welcome_new" if b.first else "welcome_back", s["lang"], n=P["name"].split()[0]) if b.start else step(s, P, b.text, b.confidence))
 @app.post("/api/pay/prepare")                         # manual (non-voice) path uses the same engine
@@ -1537,7 +1562,7 @@ OPENAI_URL = "https://api.openai.com/v1"
 HALLUCINATIONS = {"thank you", "thanks for watching", "you", "bye"}       # Whisper sometimes invents these from silence
 def has_key(): return bool(os.environ.get("OPENAI_API_KEY", "").strip())
 def engines():
-    return {"stt": has_key(), "tts": has_key(), "stt_model": os.environ.get("VAANI_STT_MODEL", "whisper-1"), "tts_model": os.environ.get("VAANI_TTS_MODEL", "tts-1"),
+    return {"claude": claude_ai.server_key(), "claude_model": claude_ai.MODEL, "stt": has_key(), "tts": has_key(), "stt_model": os.environ.get("VAANI_STT_MODEL", "whisper-1"), "tts_model": os.environ.get("VAANI_TTS_MODEL", "tts-1"),
             "note": "" if has_key() else "Whisper key not set: using the browser's built-in speech. Set OPENAI_API_KEY to turn Whisper on."}
 async def openai_call(path, **kw):
     import httpx
@@ -1549,6 +1574,12 @@ def stt_prompt(lang="auto"):   # nudges Whisper toward the words Vaani expects: 
             + ", ".join(FIRST[:24]) + ".")
 @app.get("/api/engines")
 def engines_ep(): return engines()
+@app.post("/api/claude/check")
+def claude_check(x_token: str = Header(None), x_claude_key: str = Header(None)):
+    """Settings -> Claude -> Check key: whether Anthropic accepts the phone's key (or the server's). The key is never kept."""
+    who(x_token, need_profile=False)
+    ok, detail = claude_ai.check(claude_ai.key_for(x_claude_key))
+    return {"ok": ok, "detail": detail, "from": "phone" if (x_claude_key or "").strip() else "server", "model": claude_ai.MODEL}
 @app.get("/api/health")
 def health(): return {"ok": True}
 @app.post("/api/stt")

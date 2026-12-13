@@ -205,19 +205,30 @@ class Tap {
     this.chunks = []; this.ctx = null;
   }
 }
-/* Record one sentence: from the first sound until a pause, at most `max` seconds. */
-async function recordSentence({ max = 8, pause = 1200, onLevel } = {}) {
+/* Record one sentence: from the first sound until a pause, at most `max` seconds; nothing heard for `wait` ms ends it.
+   The first 400 ms measure the room, so "a sound" means clearly louder than this room (a fan, a TV), not a fixed level.
+   `signal` (an AbortSignal) stops it at once. The samples come back with `.peak`, the loudest moment: 0 means the
+   microphone gave pure silence (usually another app or the browser's own speech recognition still holds it). */
+async function recordSentence({ max = 8, pause = 1200, wait = 7000, onLevel, signal } = {}) {
+  if (signal && signal.aborted) return Object.assign(new Float32Array(0), { peak: 0 });
   const tap = await new Tap(max + 2).open(), t0 = performance.now();
+  let peak = 0;
   try {
-    let heard = 0, last = 0;
+    let heard = 0, last = 0, floor = 0;
     await new Promise(res => {
-      const iv = setInterval(() => {
-        const now = performance.now(), l = tap.level(150); if (onLevel) onLevel(l);
-        if (l > 0.02) { if (!heard) heard = now; last = now; }
-        if ((heard && now - last > pause) || now - t0 > max * 1000 || (!heard && now - t0 > 7000)) { clearInterval(iv); res(); }
+      let iv = null;
+      const done = () => { clearInterval(iv); if (signal) signal.removeEventListener("abort", done); res(); };
+      if (signal) { if (signal.aborted) return res(); signal.addEventListener("abort", done); }
+      iv = setInterval(() => {
+        const now = performance.now(), l = tap.level(150); if (onLevel) onLevel(l); peak = Math.max(peak, l);
+        if (now - t0 < 400) { floor = Math.max(floor, l); return; }
+        const thr = Math.min(0.05, Math.max(0.012, floor * 2.5));
+        if (l > thr) { if (!heard) heard = now; last = now; }
+        if ((heard && now - last > pause) || now - t0 > max * 1000 || (!heard && now - t0 > wait)) done();
       }, 100);
     });
-    return await tap.since(t0);
+    const pcm = signal && signal.aborted ? new Float32Array(0) : await tap.since(t0);
+    return Object.assign(pcm, { peak });
   } finally { tap.close(); }
 }
 

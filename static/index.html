@@ -108,12 +108,14 @@ button,input,select{font:inherit;color:inherit}
 .lvl{display:none;height:8px;border-radius:4px;background:var(--raised);max-width:240px;margin:8px 0 0;overflow:hidden}
 [data-mode=listen] .lvl{display:block}
 .lvl i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left;transform:scaleX(0)}
-.vteach{margin:12px 0;padding:16px;border-radius:var(--rc);background:var(--raised)}
-.vteach .vstep{font-size:15px;color:var(--ink2);margin:0 0 4px}
-.vteach .vsent{font-size:24px;line-height:1.35;font-weight:500;margin:0 0 12px}
+[hidden]{display:none!important}
+.vteach{display:flex;flex-direction:column;gap:8px;margin:16px 0;padding:16px;border-radius:var(--rc);background:var(--raised)}
+.vteach>*{margin:0}.vteach .vmsg:empty{display:none}.vteach .btn.full{margin:8px 0 0}
+.vteach .vstep{font-size:15px;color:var(--ink2)}
+.vteach .vsent{font-size:24px;line-height:1.35;font-weight:500}
 .vteach .vsent:empty,.vteach .vstep:empty{display:none}
 .vteach .vsent:lang(ml),.vteach .vsent:lang(hi){line-height:1.55}
-.vlvl{display:none;height:8px;border-radius:4px;background:var(--sunk);overflow:hidden;margin:0 0 8px}
+.vlvl{display:none;height:8px;border-radius:4px;background:var(--sunk);overflow:hidden}
 .vteach.rec .vlvl{display:block}
 .vlvl i{display:block;height:100%;background:var(--acc);transform-origin:left;transform:scaleX(0);transition:transform .1s}
 .btn:disabled{opacity:.5;cursor:default}
@@ -178,8 +180,8 @@ button,input,select{font:inherit;color:inherit}
 
 /* forms */
 label.l{display:block;font-weight:500;font-size:18px;margin:16px 0 8px}
-input[type=text],input[type=tel],input[type=number]{width:100%;min-height:56px;padding:12px 16px;border:1.5px solid var(--edge);border-radius:var(--rc);background:var(--card);font-size:20px}
-input[type=text]:focus,input[type=tel]:focus,input[type=number]:focus{border-color:var(--acc);outline:none;box-shadow:0 0 0 3px var(--acc-soft)}
+input[type=text],input[type=tel],input[type=number],input[type=password]{width:100%;min-height:56px;padding:12px 16px;border:1.5px solid var(--edge);border-radius:var(--rc);background:var(--card);font-size:20px}
+input[type=text]:focus,input[type=tel]:focus,input[type=number]:focus,input[type=password]:focus{border-color:var(--acc);outline:none;box-shadow:0 0 0 3px var(--acc-soft)}
 fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600;font-size:20px;padding:0;margin-bottom:8px}
 .choice{display:block;position:relative;margin:8px 0}.choice input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
 .choice .box{display:block;border:1.5px solid var(--edge);background:var(--card);border-radius:var(--rc);padding:12px 16px 12px 52px;position:relative;min-height:56px;transition:background-color .15s var(--ease),border-color .15s var(--ease)}
@@ -302,7 +304,7 @@ dialog::backdrop{background:rgba(23,25,28,.5)}
     <label class="choice"><input type="radio" name="s_wake" value="on"><span class="box"><b>On</b></span></label>
     <label class="choice"><input type="radio" name="s_wake" value="off"><span class="box"><b>Off</b></span></label></div></fieldset>
   <fieldset><legend>Only my voice</legend><p class="note" id="s_vpn"></p>
-    <div class="vteach" id="s_vpt" hidden><p class="vstep" id="s_vpk"></p><p class="vsent" id="s_vps"></p><div class="vlvl" aria-hidden="true"><i id="s_vpl"></i></div><p class="note vmsg" id="s_vpm" role="status"></p></div>
+    <div class="vteach" id="s_vpt" hidden><p class="vstep" id="s_vpk"></p><p class="vsent" id="s_vps"></p><div class="vlvl" aria-hidden="true"><i id="s_vpl"></i></div><p class="note vmsg" id="s_vpm" role="status"></p><button class="btn alt full vcancel" type="button" hidden>Cancel</button></div>
     <button class="btn alt full" id="s_vp">Teach Vaani my voice</button>
     <button class="btn alt full" id="s_vptest" hidden>Test my voice</button>
     <button class="btn alt full" id="s_vpoff" hidden>Turn off and forget my voice</button></fieldset>
@@ -314,13 +316,18 @@ dialog::backdrop{background:rgba(23,25,28,.5)}
   <button class="btn alt full" id="s_sample">Hear a sample</button>
   <button class="btn full" id="s_save">Save settings</button>
   <button class="btn alt full" id="s_out">Log out</button>
+  <fieldset><legend>Claude</legend><p class="note" id="s_cln"></p>
+    <input type="password" id="s_ckey" autocomplete="off" spellcheck="false" placeholder="Paste a Claude API key" aria-label="Claude API key">
+    <button class="btn alt full" id="s_ckok">Save and check key</button>
+    <button class="btn alt full" id="s_ckdel" hidden>Remove key</button></fieldset>
   <fieldset><legend>Start fresh</legend><p class="note">Deletes your sign-up, contacts, payment history, saved voice and fingerprint,
-    and puts the test money back to where it started. You can then sign up again.</p>
+    and puts the test money back to where it started. You can then sign up again. Your Claude key stays.</p>
     <button class="btn alt full bad" id="s_clear">Clear all my data</button></fieldset>
   <button class="btn alt full" id="s_close">Close</button>
 </dialog>
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const CKEY="vaani_claude_key";   // Settings -> Claude: the key, kept only on this phone
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
 let TOK="",U={name:"",lang:"en",speak:"mixed",rate:1},ENG={stt:false,tts:false,note:""},CUR="",ACCTS=[],ACTIVE=false,WAIT=+(store.get("vaani_wait")||2500),STOPREC=null,SRR=null,AUDIO=null,SILENT=0,VOICES=[],NOTED=false,LID=0,FINISH=null,UTTS=[];
 const P={ // spoken prompts: [English, Malayalam, Hindi]. English is used until the user picks a language.
@@ -358,6 +365,12 @@ const P={ // spoken prompts: [English, Malayalam, Hindi]. English is used until 
   "क्या मैं आपकी आवाज़ पहचानना सीख लूं, ताकि हे वाणी बोलकर सिर्फ़ आप मुझे बुला सकें? आपको मेरे बाद तीन छोटे वाक्य बोलने होंगे। हां बोलिए, या छोड़ो बोलिए।"],
  vl_intro:["I will learn your voice. Please say three short sentences after me.","ഞാൻ നിങ്ങളുടെ ശബ്ദം പഠിക്കാം. ഞാൻ പറയുന്ന മൂന്ന് ചെറിയ വാക്യങ്ങൾ എനിക്ക് ശേഷം പറയൂ.","मैं आपकी आवाज़ पहचानना सीखूंगी। मेरे बाद तीन छोटे वाक्य बोलिए।"],
  vl_say:["Please say:","ഇത് പറയൂ:","यह बोलिए:"],
+ vl_prep:["Getting ready. The first time, this downloads about 40 MB.","തയ്യാറാകുന്നു. ആദ്യമായി ഏകദേശം 40 MB ഡൗൺലോഡ് ചെയ്യും.","तैयारी हो रही है। पहली बार लगभग 40 MB डाउनलोड होगा।"],
+ vl_listen:["Listen to Vaani, then say it.","വാണി പറയുന്നത് കേട്ട ശേഷം അത് പറയൂ.","वाणी को सुनिए, फिर यही बोलिए।"],
+ vl_now:["Your turn. Say it now.","ഇനി നിങ്ങളുടെ ഊഴം. ഇപ്പോൾ പറയൂ.","अब आपकी बारी। अभी बोलिए।"],
+ vl_redo:["That one did not sound like the other two. Please say it once more:","അത് മറ്റു രണ്ടെണ്ണം പോലെ തോന്നിയില്ല. ഒന്നുകൂടി പറയൂ:","वह बाकी दो जैसा नहीं लगा। एक बार फिर बोलिए:"],
+ vl_mic:["The microphone gave no sound. Close other apps that use it, then try again.","മൈക്രോഫോണിൽ നിന്ന് ശബ്ദമൊന്നും കിട്ടിയില്ല. അത് ഉപയോഗിക്കുന്ന മറ്റ് ആപ്പുകൾ അടച്ച് വീണ്ടും ശ്രമിക്കൂ.","माइक्रोफ़ोन से कोई आवाज़ नहीं आई। उसे इस्तेमाल करने वाले दूसरे ऐप बंद करके फिर कोशिश कीजिए।"],
+ vl_cancel:["Stopped. Nothing was changed.","നിർത്തി. ഒന്നും മാറ്റിയിട്ടില്ല.","रोक दिया। कुछ नहीं बदला गया।"],
  vl_again:["I did not hear enough. Please say it again, a little louder.","എനിക്ക് വേണ്ടത്ര കേട്ടില്ല. ഒന്നുകൂടി, കുറച്ച് ഉറക്കെ പറയൂ.","मैं ठीक से सुन नहीं पाई। कृपया फिर से, थोड़ा ज़ोर से बोलिए।"],
  vl_mismatch:["Those recordings did not sound like one person. Please try again in a quiet place.","ആ ശബ്ദങ്ങൾ ഒരാളുടേതായി തോന്നിയില്ല. ശാന്തമായ സ്ഥലത്ത് വീണ്ടും ശ്രമിക്കൂ.","ये रिकॉर्डिंग एक ही व्यक्ति की नहीं लगीं। कृपया किसी शांत जगह पर फिर से कोशिश कीजिए।"],
  vl_done:["Done. When you say Hey Vaani, I will answer only your voice. Tapping the big button always works.","കഴിഞ്ഞു. ഹേ വാണി എന്ന് പറയുമ്പോൾ ഇനി നിങ്ങളുടെ ശബ്ദത്തിന് മാത്രമേ ഞാൻ മറുപടി നൽകൂ. വലിയ ബട്ടൺ അമർത്തി എപ്പോഴും സംസാരിക്കാം.","हो गया। अब हे वाणी कहने पर मैं सिर्फ़ आपकी आवाज़ का जवाब दूंगी। बड़ा बटन दबाकर आप हमेशा बात कर सकते हैं।"],
@@ -407,7 +420,8 @@ const fmtVpa=v=>{const m=String(v).match(/^(.*?)(\d{4})(@.+)$/);return m?esc(m[1
 const CARRY={};
 function getCarry(){return CARRY[CUR]||store.get("vaani_carry_"+CUR)||""}
 function putCarry(c){if(!CUR||!c)return;CARRY[CUR]=c;store.set("vaani_carry_"+CUR,c)}
-async function api(path,body){const h={"Content-Type":"application/json","x-token":TOK},cv=CUR&&getCarry();if(cv)h["x-carry"]=cv;
+async function api(path,body,extra){const h={"Content-Type":"application/json","x-token":TOK},cv=CUR&&getCarry();if(cv)h["x-carry"]=cv;
+ const ck=store.get(CKEY);if(ck&&path==="/api/turn")h["x-claude-key"]=ck;if(extra)Object.assign(h,extra);   // the Claude key goes only with what was said
  const r=await fetch(path,{method:body?"POST":"GET",headers:h,body:body?JSON.stringify(body):undefined});
  const j=await r.json().catch(()=>({}));if(j&&j.carry)putCarry(j.carry);
  if(!r.ok)throw Object.assign(new Error(j.detail||"Something went wrong."),{status:r.status});return j}
@@ -415,7 +429,7 @@ async function api(path,body){const h={"Content-Type":"application/json","x-toke
 function relogin(e){const auth=e&&(e.status===401||e.status===403);ACTIVE=false;stopAll();
  const m=auth?"Please log in again. Your money is safe.":((e&&e.message)||"Something went wrong. Please try again.");
  const s=$("#say");if(s)s.textContent=m;speak(m,"en");if(auth)setTimeout(()=>mobile(),2500)}
-function view(h,wide){VIEWN++;stopWake();hush();$("#main").classList.toggle("wide",!!wide);$("#app").innerHTML=h;const e=$("#app h2");if(e){e.tabIndex=-1;e.focus()}window.scrollTo(0,0)}   // a new page stops any listening from the last one
+function view(h,wide){VIEWN++;stopWake();hush();$("#main").classList.toggle("wide",!!wide);$("#app").innerHTML=h;const e=$("#app h2");if(e){e.tabIndex=-1;e.focus()}window.scrollTo(0,0);if(VBUSY&&VBOX&&!VBOX.isConnected)vStop()}   // a new page stops any listening (and a voice being taught there) from the last one
 
 /* ---------- Vaani's voice: browser voice, or the server voice when the device has no Malayalam voice ---------- */
 function loadVoices(){if(window.speechSynthesis)VOICES=speechSynthesis.getVoices()}
@@ -475,7 +489,7 @@ function listenOnce(lang){return new Promise(async res=>{
  if(!SR)return res({error:"nosr"});
  stopWake();const id=++LID;
  for(let i=0;i<40&&window.speechSynthesis&&speechSynthesis.speaking;i++)await new Promise(r=>setTimeout(r,250));   // never listen while Vaani still talks
- await new Promise(r=>setTimeout(r,300));if(id!==LID)return res({cancelled:true});
+ await new Promise(r=>setTimeout(r,300));if(id!==LID||VBUSY)return res({cancelled:true});
  const r=SRR=new SR(),h=$("#heard");let fin=[],conf=[],interim="",timer=null,cap=null,sent=false;
  r.lang=lang;r.continuous=true;r.interimResults=true;r.maxAlternatives=1;if(h)h.textContent=tx("listening");
  const text=()=>(fin.join(" ")+" "+interim).replace(/\s+/g," ").trim();
@@ -541,7 +555,7 @@ async function wakeCheck(rest){if(!vp()||VCLASH)return wakeUp(rest);   // Androi
  vReject(r)}
 document.addEventListener("pointerdown",()=>{if(VTAP&&VTAP.ctx&&VTAP.ctx.state!=="running")VTAP.ctx.resume().catch(()=>{})},true);   // browsers start audio after a first touch
 function wakeChip(){const c=$("#wake");if(!c)return;c.innerHTML=!SR?"":`<span class="dot${WAKE&&WRR?" on":""}" aria-hidden="true"></span>${esc(!WAKE?tx("wake_off"):!vp()?tx("wake_on"):vHandsFree()?tx("wake_lock"):tx("wake_paused"))}`}
-function startWake(){if(!WAKE||!SR||ACTIVE||WRR||!$("#talk")||$("#set").open||$("#pad").open)return;
+function startWake(){if(!WAKE||!SR||ACTIVE||WRR||VBUSY||!$("#talk")||$("#set").open||$("#pad").open)return;
  VTRUST=false;VWAKE=null;VMORE=false;   // a new conversation: a taught voice has to be heard again
  if(vp()){if(!vHandsFree())return wakeChip();if(!VCLASH)vTapOn();else voiceLib().then(V=>V.ready()).catch(()=>{})}
  const id=++WID,r=WRR=new SR();r.lang=recLang();r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
@@ -770,9 +784,9 @@ async function createPin(b){if(PINBANK){try{await api("/api/profile/register",b)
  $("#open").onclick=go;$("#again").onclick=()=>speak(tx("pin"));$("#back").onclick=()=>about(b.primary_account);await speak(tx("pin"));go()}
 
 /* Step 7: "Only my voice", offered once at sign-up (Settings can do it later). Vaani asks; a tap or a yes starts it. */
-function voiceStep(){shell(7,"Only my voice",`<p>Teach Vaani your voice, so that only you can wake her by saying “Hey Vaani”. You say three short sentences after her. It takes about a minute.</p>
+function voiceStep(){if(VBUSY)vStop();shell(7,"Only my voice",`<p>Teach Vaani your voice, so that only you can wake her by saying “Hey Vaani”. You say three short sentences after her. It takes about a minute.</p>
  <p class="note">Your voiceprint stays on this device. The first time, this downloads about 40 MB.${vHandsFree()?"":" On this phone, checking voices hands-free also needs Whisper on the server, so you would tap the big button to talk."}</p>
- <div class="vteach" id="g_vpt" hidden><p class="vstep"></p><p class="vsent"></p><div class="vlvl" aria-hidden="true"><i></i></div><p class="note vmsg" role="status"></p></div>
+ <div class="vteach" id="g_vpt" hidden><p class="vstep"></p><p class="vsent"></p><div class="vlvl" aria-hidden="true"><i></i></div><p class="note vmsg" role="status"></p><button class="btn alt full vcancel" type="button" hidden>Cancel</button></div>
  <button class="btn full" id="g_vp">${ic("mic")}Teach Vaani my voice</button><button class="btn alt full" id="g_skip">Skip for now</button>`);
  VBOX=$("#g_vpt");const v0=VIEWN,next=()=>{if(VIEWN===v0)contactsStep()};
  $("#g_vp").onclick=async()=>{hush();await vpTeach();if(vp())next()};   // a voice that did not match stays here: try again, or skip
@@ -950,25 +964,53 @@ const vb=q=>VBOX&&VBOX.querySelector(q);
 function vpMsg(m,step,sent){const box=VBOX;if(!box)return;box.hidden=!m&&!sent;vb(".vmsg").textContent=m||"";
  if(step!=null)vb(".vstep").textContent=step;if(sent!=null){const e=vb(".vsent");e.textContent=sent;e.lang=U.lang}}
 const vpLevel=l=>{const i=vb(".vlvl i");if(i)i.style.transform=`scaleX(${Math.min(1,l*9)})`};
-async function vpRecord(V){const box=VBOX;box.classList.add("rec");try{return await V.recordSentence({onLevel:vpLevel})}finally{box.classList.remove("rec");vpLevel(0)}}   // the level bar shows only while recording
-async function vpBusy(job){if(VBUSY)return;VBUSY=true;const bs=["#s_vp","#s_vptest","#s_vpoff","#s_save","#s_sample","#g_vp","#g_skip"].map(x=>$(x)).filter(Boolean);bs.forEach(b=>b.disabled=true);
- try{await job()}catch(e){vpMsg(e&&e.name==="NotAllowedError"?"The microphone is blocked. Allow it for this site, then try again.":(e&&e.message)||"Something went wrong.","","")}
- finally{VBUSY=false;bs.forEach(b=>b.disabled=false);vpLevel(0);vpSettings()}}
-const vpTeach=()=>vpBusy(async()=>{vTapOff();vpMsg("Getting the voice check ready. The first time, this downloads about 40 MB.","","");
- const V=await voiceLib();await V.ready();await speak(tx("vl_intro"));
- const S=VSENT[U.lang]||VSENT.en,E=[];let tries=0;
- for(let i=0;i<S.length;){vpMsg("Say it after Vaani.",`Sentence ${i+1} of ${S.length}`,S[i]);await speak(tx("vl_say")+" "+S[i]);
-  vpMsg("Listening. Speak now.");const sp=V.speech(await vpRecord(V));
-  if(sp.secs<0.8){if(++tries>4)throw new Error(tx("vl_again"));vpMsg(tx("vl_again"));await speak(tx("vl_again"));continue}
-  E.push(await V.embed(sp.pcm));i++}
+async function vpRecord(V,sig){const box=VBOX;box.classList.add("rec");try{return await V.recordSentence({onLevel:vpLevel,signal:sig})}finally{box.classList.remove("rec");vpLevel(0)}}   // the level bar shows only while recording
+/* Teaching or testing a voice can be stopped at any moment: Cancel, closing Settings, or leaving the page. */
+let VABORT=null,VJBOX=null;   // the running job, and the panel it started in
+const vAbortErr=()=>Object.assign(new Error("cancelled"),{name:"AbortError"});
+function vCheck(sig){if(sig.aborted||!VJBOX||VBOX!==VJBOX||!VJBOX.isConnected)throw vAbortErr()}   // cancelled, or the screen moved on
+function vStop(){if(VABORT)VABORT.abort();stopAudio()}
+const vRace=(p,sig)=>Promise.race([p,new Promise((_,no)=>{if(sig.aborted)no(vAbortErr());sig.addEventListener("abort",()=>no(vAbortErr()),{once:true})})]);
+const vWait=(ms,sig)=>vRace(new Promise(r=>setTimeout(r,ms)),sig);
+async function vQuiet(sig){for(let i=0;i<40&&window.speechSynthesis&&speechSynthesis.speaking;i++)await vWait(150,sig);await vWait(400,sig)}   // Vaani's own voice never goes into the recording
+async function vpBusy(job){if(VBUSY)return;VBUSY=true;const sig=(VABORT=new AbortController()).signal,box=VJBOX=VBOX,h=$("#heard");if(h)h.textContent="";
+ const hide=["#s_vp","#s_vptest","#s_vpoff","#g_vp","#g_skip","#again"].map(x=>$(x)).filter(Boolean),was=hide.map(b=>b.hidden),off=["#s_save","#s_sample"].map(x=>$(x)).filter(Boolean);
+ hide.forEach(b=>b.hidden=true);off.forEach(b=>b.disabled=true);const cb=box&&box.querySelector(".vcancel");if(cb){cb.hidden=false;cb.onclick=vStop}
+ try{await job(sig)}catch(e){if(!box||!box.isConnected||VBOX!==box){}   // that screen is gone: nothing to show
+  else if(e&&e.name==="AbortError"){vpMsg(tx("vl_cancel"),"","");speak(tx("vl_cancel"))}
+  else vpMsg(e&&e.name==="NotAllowedError"?"The microphone is blocked. Allow it for this site, then try again.":(e&&e.message)||"Something went wrong.","","")}
+ finally{VBUSY=false;VABORT=VJBOX=null;if(cb)cb.hidden=true;hide.forEach((b,i)=>b.hidden=was[i]);off.forEach(b=>b.disabled=false);vpLevel(0);vpSettings()}}
+/* One sentence: Vaani says it, waits until she is quiet, then records the person saying it. Their voiceprint, or an error
+   after three tries ("say it louder", or "the microphone gave no sound" when another app holds it). */
+async function vpOne(V,S,i,sig,lead){
+ for(let tries=0;;tries++){vpMsg(tx("vl_listen"),`Sentence ${i+1} of ${S.length}`,S[i]);
+  await speak((tries?tx("vl_say"):lead)+" "+S[i]);vCheck(sig);await vQuiet(sig);
+  vpMsg(tx("vl_now"));const pcm=await vpRecord(V,sig);vCheck(sig);
+  const sp=V.speech(pcm),e=sp.secs>=0.8?await V.embed(sp.pcm):null;vCheck(sig);
+  if(e)return e;
+  const m=tx(pcm.peak>0?"vl_again":"vl_mic");if(tries>=2)throw new Error(m);
+  vpMsg(m);await speak(m);vCheck(sig)}}
+function vOdd(V,E){const p=[[0,1],[0,2],[1,2]].map(([a,b])=>V.cos(E[a],E[b]));if(Math.min(...p)>=0.4)return -1;   // -1: all three sound like one person
+ const s=[p[0]+p[1],p[0]+p[2],p[1]+p[2]];return s.indexOf(Math.min(...s))}   // otherwise: the sentence least like the other two
+const vpTeach=()=>vpBusy(async sig=>{hush();vTapOff();vpMsg(tx("vl_prep"),"","");
+ const V=await vRace(voiceLib(),sig);await vRace(V.ready(),sig);vCheck(sig);await speak(tx("vl_intro"));vCheck(sig);
+ const S=VSENT[U.lang]||VSENT.en,E=[];for(let i=0;i<S.length;i++)E[i]=await vpOne(V,S,i,sig,tx("vl_say"));
+ for(let redo=0,j;(j=vOdd(V,E))>=0;redo++){   // one odd recording (a cough, a noise, Vaani's echo): say only that one again
+  if(redo>=2){vpMsg(tx("vl_mismatch"),"","");return speak(tx("vl_mismatch"))}
+  E[j]=await vpOne(V,S,j,sig,tx("vl_redo"))}
  const pairs=[[0,1],[0,2],[1,2]].map(([a,b])=>V.cos(E[a],E[b])),avg=pairs.reduce((a,b)=>a+b)/pairs.length;
- if(Math.min(...pairs)<0.4){vpMsg(tx("vl_mismatch"),"","");return speak(tx("vl_mismatch"))}
  vpSave({e:V.makePrint(E),thr:+Math.min(.5,Math.max(.4,.6*avg)).toFixed(3),at:Date.now()});   // a steady voice while teaching: a slightly stricter check
  vpMsg(tx("vl_done"),"","");await speak(tx("vl_done"))});
-const vpTest=()=>vpBusy(async()=>{const V=await voiceLib();vpMsg(tx("vl_test_say"),"","");await speak(tx("vl_test_say"));vpMsg("Listening. Speak now.");
- const r=await vJudge(await vpRecord(V)),m=!r||r.short?tx("vl_again"):tx(r.ok?"vl_test_yes":"vl_test_no");
+const vpTest=()=>vpBusy(async sig=>{hush();const V=await vRace(voiceLib(),sig);vpMsg(tx("vl_test_say"),"","");await speak(tx("vl_test_say"));vCheck(sig);await vQuiet(sig);
+ vpMsg(tx("vl_now"));const pcm=await vpRecord(V,sig);vCheck(sig);
+ const r=await vJudge(pcm),m=!r||r.short?tx(pcm.peak>0?"vl_again":"vl_mic"):tx(r.ok?"vl_test_yes":"vl_test_no");
  vpMsg(m+(r&&!r.short?` Match ${Math.round(Math.max(0,r.score)*100)}%, needs ${Math.round(vp().thr*100)}%.`:""),"","");await speak(m)});
-function openSettings(){const d=$("#set");stopAll();stopWake();VBOX=$("#s_vpt");const set=(n,v)=>{const e=$(`[name=${n}][value="${v}"]`);e&&(e.checked=true)};
+/* Claude (optional): helps when Vaani does not understand a sentence, and spots payment requests that sound like a fraud story. */
+function claudeUI(){const k=store.get(CKEY);$("#s_ckey").value="";$("#s_ckdel").hidden=!k;
+ $("#s_cln").textContent=k?`Claude is on, with your key ending ${k.slice(-4)}. It helps when Vaani does not understand a sentence, and stops payments that sound like a fraud story. The key stays on this phone.`
+  :ENG.claude?"Claude is on, with the key set on the server. You can paste your own key instead."
+  :"Off. Paste a Claude API key and Vaani asks Claude when it does not understand a sentence, and to spot fraud stories. The key stays on this phone and is sent only with what you say."}
+function openSettings(){const d=$("#set");if(VBUSY)vStop();stopAll();stopWake();VBOX=$("#s_vpt");const set=(n,v)=>{const e=$(`[name=${n}][value="${v}"]`);e&&(e.checked=true)};
  set("s_speak",choiceOf(U));set("s_rate",String(U.rate===1.3||U.rate===0.8?U.rate:1));set("s_wait",String(WAIT));set("s_wake",WAKE?"on":"off");
  const cur=()=>({...fromChoice($("[name=s_speak]:checked").value),rate:+$("[name=s_rate]:checked").value});
  const bioUI=async()=>{const can=await bioAvail(),b=$("#s_bio");
@@ -976,7 +1018,15 @@ function openSettings(){const d=$("#set");stopAll();stopWake();VBOX=$("#s_vpt");
   b.hidden=!U.bio&&!can;b.innerHTML=U.bio?"Turn off fingerprint or face":ic("finger")+"Turn on fingerprint or face";
   b.onclick=async()=>{try{if(U.bio){await api("/api/passkey/remove",{});U.bio=false;speak(tx("bio_off"))}else{await bioRegister();speak(tx("bio_on"))}}
    catch(e){if(e.status===401||e.status===403){d.close();return relogin(e)}speak(e.name==="NotAllowedError"?tx("bio_skip"):e.message)}bioUI()}};bioUI();
- vpSettings();vpMsg("");
+ vpSettings();vpMsg("");claudeUI();
+ $("#s_ckok").onclick=async()=>{const k=$("#s_ckey").value.trim(),n=$("#s_cln");
+  if(!k)return n.textContent="Paste the key into the box first.";
+  if(!/^sk-ant-[\w-]{20,}$/.test(k))return n.textContent="That does not look like a Claude API key. It starts with sk-ant-";
+  n.textContent="Checking the key with Anthropic…";
+  try{const r=await api("/api/claude/check",{},{"x-claude-key":k});if(!r.ok)return n.textContent=r.detail;
+   store.set(CKEY,k);claudeUI();n.textContent="Saved. The key works. "+n.textContent;speak("The Claude key works and is saved.","en")}
+  catch(e){if(e.status===401||e.status===403){d.close();return relogin(e)}n.textContent=e.message}};
+ $("#s_ckdel").onclick=()=>{store.del(CKEY);claudeUI();$("#s_cln").textContent="Removed from this phone. "+$("#s_cln").textContent};
  $("#s_sample").onclick=()=>{const c=cur();speak(P.sample[LI[c.lang]],c.lang,c.rate)};
  $("#s_save").onclick=async()=>{const c=cur();WAIT=+$("[name=s_wait]:checked").value;store.set("vaani_wait",WAIT);WAKE=$("[name=s_wake]:checked").value==="on";store.set("vaani_wake",WAKE?"on":"off");
   try{await api("/api/profile/settings",c);Object.assign(U,c);d.close();speak(tx("saved"));refresh()}catch(e){speak(e.message)}};
@@ -985,11 +1035,11 @@ function openSettings(){const d=$("#set");stopAll();stopWake();VBOX=$("#s_vpt");
   if(!confirm("Clear all your Vaani data and start fresh?\n\nThis deletes your sign-up, contacts, payment history, saved voice and fingerprint, and puts the test money back to where it started. It cannot be undone."))return;
   try{await api("/api/profile/clear",{})}catch(e){if(e.status===401||e.status===403){d.close();return relogin(e)}return speak(e.message)}
   const mark=getCarry();d.close();stopAll();stopWake();vTapOff();
-  try{Object.keys(localStorage).filter(k=>k.startsWith("vaani")).forEach(k=>store.del(k))}catch(e){}   // everything Vaani kept on this phone
+  try{Object.keys(localStorage).filter(k=>k.startsWith("vaani")&&k!==CKEY).forEach(k=>store.del(k))}catch(e){}   // everything Vaani kept on this phone
   for(const k in CARRY)delete CARRY[k];putCarry(mark);    // except the signed "cleared" note, so every server copy forgets too
   VP=null;VPCUR=null;WAKE=true;WAIT=2500;TOK="";U={name:"",lang:"en",speak:"mixed",rate:1};welcome();
   speak("All your data is cleared. Tap Begin to start fresh.","en")};
- d.onclose=()=>{wakeChip();if(TOK&&$("#talk"))startWake()};d.showModal()}
+ d.onclose=()=>{const w=()=>{wakeChip();if(TOK&&$("#talk"))startWake()};if(VBUSY){vStop();setTimeout(w,800)}else w()};d.showModal()}   // closing stops a voice being taught
 welcome();
 </script>
 </body>

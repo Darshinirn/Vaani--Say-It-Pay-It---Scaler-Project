@@ -22,7 +22,7 @@ Live demo: https://vaani-say-it-pay-it.vercel.app
 | Server | Python 3.11+ | FastAPI, Pydantic, SQLite (standard library), httpx (Cashfree, OpenAI), cryptography (fingerprint signatures) |
 | Page | JavaScript, HTML, CSS | One file, `static/index.html`: no framework, no build step. Web Speech API (listening and speaking), Web Audio and AudioWorklet (recording), WebAuthn (fingerprint or face), Contact Picker API (phone contacts) |
 | Voice check | JavaScript, plus an ONNX model | `static/voice/voiceid.js`, ONNX Runtime Web 1.31 (WebAssembly), WeSpeaker ResNet34 speaker model |
-| Tests | Python | pytest with FastAPI's TestClient: 133 tests in `test_flow.py` |
+| Tests | Python | pytest with FastAPI's TestClient: 134 tests in `test_flow.py` |
 
 **Spoken languages.** A user has two settings:
 - `lang`: the language Vaani replies in. One of `en`, `ml` (Malayalam) or `hi` (Hindi).
@@ -39,7 +39,7 @@ the speaker model and its runtime are files in `static/voice/`.
 ```bash
 pip install -r requirements-dev.txt
 python -m uvicorn app:app --port 8000        # http://localhost:8000
-python -m pytest -q                          # 133 tests, about 30 s
+python -m pytest -q                          # 134 tests, about 30 s
 docker compose up                            # or one container, port 8000
 vercel deploy --prod                         # Vercel: set VAANI_SECRET first (below)
 ```
@@ -82,6 +82,14 @@ and names), UPI lookups, payment engine, conversation (`step`), passkeys, endpoi
   Manglish, and `en-IN` for English (`recLang()`). Chrome and Edge support it; Firefox does not.
 - **Whisper** (`/api/stt`): when `OPENAI_API_KEY` is set, the page records the request and the server sends it to OpenAI
   with a hint prompt of banking words and names. The key never reaches the browser.
+- **Claude** (`claude_ai.py`, optional): Claude cannot hear audio, so it works on the recognised words. When Vaani's own
+  rules do not understand a sentence, `claude_retry()` asks Claude what was meant and Vaani answers as if the plain
+  command ("send 412 rupees to Ashok Kumar") had been said, so the read-back, limits and PIN all still apply. A payment
+  request that tells a story (who called, why it is urgent) is also checked for fraud; a match stops it with the
+  `scam_*` reply. Claude only fills in a fixed form (structured output) and never moves money. The key is
+  `ANTHROPIC_API_KEY` on the server, or one pasted in Settings -> Claude, kept in the phone's storage and sent as
+  `x-claude-key` only with `/api/turn` and `/api/claude/check`; it is never stored on the server. Without a key, or
+  when Claude does not answer within `VAANI_CLAUDE_TIMEOUT` seconds, Vaani answers as before. Tests: `test_claude.py`.
 - Numbers are spoken in many ways ("nine double eight", "98476 54321", Malayalam and Hindi number words). `digits()` in the
   page and `join_numbers()`, `amount()`, `ml_amount()` and `hi_amount()` on the server turn them into digits.
 
@@ -122,10 +130,15 @@ Hindi voices. If the device has none, the reply is shown in Malayalam or Hindi a
 An optional check so that a TV or another person cannot start Vaani hands-free. It is offered once at sign-up (step 7)
 and later in Settings.
 
-1. **Teaching.** The user says three short sentences in their language. Each recording needs at least 0.8 s of speech.
-   Each one becomes a 256-number voiceprint (an "embedding"), and the three are averaged into one. If the three sound too
-   different from each other (similarity under 0.4), teaching is repeated. The voiceprint is stored in this browser only
-   (`localStorage`), under the user's mobile number. No audio leaves the device.
+1. **Teaching.** The user says three short sentences in their language. Vaani says each one, waits until she is quiet
+   (plus 0.4 s, so her own voice never goes into the recording), then records until the speaker pauses. "A sound" means
+   clearly louder than the room, measured in the first 0.4 s of each recording, not a fixed level. Each recording needs at
+   least 0.8 s of speech (three tries; a microphone giving pure silence, usually because another app holds it, gets its own
+   message). Each one becomes a 256-number voiceprint (an "embedding"), and the three are averaged into one. If one sounds
+   unlike the other two (similarity under 0.4), only that sentence is asked for again, up to twice. Cancel, closing
+   Settings or leaving the page stops teaching at once and changes nothing. No speech recognition runs while a voice is
+   being taught: on Android it would hold the microphone. The voiceprint is stored in this browser only (`localStorage`),
+   under the user's mobile number. No audio leaves the device.
 2. **Features.** `voiceid.js` resamples to 16 kHz, trims silence (energy-based), then computes 80 Kaldi-style log mel filterbank
    features: 25 ms frames every 10 ms, Hamming window, pre-emphasis 0.97, then mean normalisation.
 3. **Model.** WeSpeaker ResNet34 (trained on VoxCeleb, CC BY 4.0) runs in ONNX Runtime Web (WebAssembly, one thread). About
@@ -275,6 +288,10 @@ What it takes to see real people's UPI IDs:
   usually charged per call; check your Cashfree plan.
 - **Consent and purpose.** A lookup reveals the name a person registered with their bank. Use it only to confirm a payee
   the user is about to pay, as UPI apps do, and say so in the privacy notice.
+- **Without a provider:** `VAANI_UPI_PEOPLE` lists payees by hand (`upi.ListedUPI`): `mobile, name at the bank, UPI ID,
+  bank`, one per line or separated by `;`. Vaani shows their real UPI ID and bank when their number is typed or said,
+  and asks Cashfree (if set up) or the sandbox about everyone else. It looks nothing up, so keep it to people who agreed,
+  and keep it in the host's settings: the repository is public. Payments to them stay test money.
 - Other providers with a mobile-number-to-UPI-ID lookup (Razorpay, PayU, Decentro) fit the same place: write a
   `resolve()` for them and pass it to `LookupSandbox`.
 
